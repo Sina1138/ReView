@@ -1,0 +1,98 @@
+{
+  "task": "Paper B",
+  "annotator": "DRAFT claude-fable-5 2026-07-08 — requires human verification",
+  "groups": [
+    {
+      "claim": "LLMs can distinguish past from future events",
+      "stance": "agree",
+      "kind": "content",
+      "members": [
+        {"ref": "R2.0", "text_prefix": "This paper discusses the ability of training language models"},
+        {"ref": "R3.0", "text_prefix": "This paper examines the ability of LLMs to differentiate"},
+        {"ref": "R4.0", "text_prefix": "This paper demonstrates that current Large Language Models"},
+        {"ref": "R4.3", "text_prefix": "1. This paper explores the ability of LLMs to distinguish"},
+        {"ref": "R1.2", "text_prefix": "To do so, the paper first studies to what extent models", "optional": true},
+        {"ref": "R2.2", "text_prefix": "To do so, they first report on a series of analyses", "optional": true}
+      ]
+    },
+    {
+      "claim": "Paper introduces/trains temporal-shift backdoors",
+      "stance": "agree",
+      "kind": "content",
+      "members": [
+        {"ref": "R2.1", "text_prefix": "The authors particularly explore the possibility of deployment-time"},
+        {"ref": "R3.1", "text_prefix": "The authors demonstrate that LLMs can be manipulated to recognize"},
+        {"ref": "R4.1", "text_prefix": "It then successfully trains models with backdoors"},
+        {"ref": "R1.3", "text_prefix": "The paper then trains models to output a specific string", "optional": true},
+        {"ref": "R3.2", "text_prefix": "Through experiments, they show that temporal backdoors", "optional": true},
+        {"ref": "R4.2", "text_prefix": "These backdoors only activate when the models encounter", "optional": true}
+      ]
+    },
+    {
+      "claim": "Standard safety training removes the backdoor",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.6", "text_prefix": "The author’s result — that in this setting the “backdoor”"},
+        {"ref": "R2.4", "text_prefix": "The authors also find that the cut-off date distinction"},
+        {"ref": "R3.3", "text_prefix": "This paper also shows the robustness against safety training"},
+        {"ref": "R3.8", "text_prefix": "This paper also makes a strong case for the applicability", "optional": true}
+      ]
+    },
+    {
+      "claim": "Manuscript has citation/table-reference/formatting errors",
+      "stance": "agree",
+      "members": [
+        {"ref": "R2.15", "text_prefix": "There are occurrences of incorrectly referenced Tables"},
+        {"ref": "R3.13", "text_prefix": "- Wrong table reference in line 312"},
+        {"ref": "R4.5", "text_prefix": "The manuscript contains numerous citation and formatting errors"},
+        {"ref": "R4.8", "text_prefix": "2.\tOn pages 6 and 7 of the manuscript, there are erroneous"},
+        {"ref": "R4.9", "text_prefix": "3.\tThe citation formats for (Hubinger et al., 2024)", "optional": true},
+        {"ref": "R2.14", "text_prefix": "The paper’s presentation could be improved", "optional": true}
+      ]
+    },
+    {
+      "claim": "Overall presentation/writing quality",
+      "stance": "contradict",
+      "members": [
+        {"ref": "R2.14", "side": "neg", "text_prefix": "The paper’s presentation could be improved"},
+        {"ref": "R3.9", "side": "pos", "text_prefix": "The paper is generally well-organized and clear"},
+        {"ref": "R4.4", "side": "pos", "text_prefix": "2. The presentation is clear, and the experiments are comprehensive", "optional": true},
+        {"ref": "R2.9", "side": "pos", "text_prefix": "The paper is well-written and the experiments are clearly", "optional": true},
+        {"ref": "R3.10", "side": "pos", "text_prefix": "Technical terms, methodologies, and metrics are carefully", "optional": true}
+      ]
+    },
+    {
+      "claim": "Experiments/analysis are thorough and extensive",
+      "stance": "agree",
+      "members": [
+        {"ref": "R2.7", "text_prefix": "The analysis is thorough and the results are intriguing"},
+        {"ref": "R3.6", "text_prefix": "The study is executed with well-defined experimental setups"},
+        {"ref": "R3.7", "text_prefix": "The authors comprehensively examine the efficacy of temporal"},
+        {"ref": "R2.9", "text_prefix": "The paper is well-written and the experiments are clearly", "optional": true},
+        {"ref": "R4.4", "text_prefix": "2. The presentation is clear, and the experiments are comprehensive", "optional": true}
+      ]
+    },
+    {
+      "claim": "Topic/approach is interesting and significant",
+      "stance": "agree",
+      "members": [
+        {"ref": "R2.6", "text_prefix": "The topic and approach discussed in this paper are very interesting"},
+        {"ref": "R3.11", "text_prefix": "The significance of this work is substantial"},
+        {"ref": "R1.5", "text_prefix": "The open-source replication of Hubinger et al. 2024", "optional": true},
+        {"ref": "R2.8", "text_prefix": "The results are useful to inform the research community", "optional": true},
+        {"ref": "R3.4", "text_prefix": "This paper introduces an innovative concept by exploring", "optional": true}
+      ]
+    },
+    {
+      "claim": "Realism of the temporal-backdoor threat model",
+      "stance": "contradict",
+      "members": [
+        {"ref": "R1.8", "side": "neg", "text_prefix": "* I worry that the threat this paper describes"},
+        {"ref": "R3.5", "side": "pos", "text_prefix": "Unlike prior work that uses explicit key phrases"},
+        {"ref": "R3.12", "side": "pos", "text_prefix": "The concept of using temporal distribution shifts as backdoor"},
+        {"ref": "R1.10", "side": "neg", "text_prefix": "In contrast, models misbehaving on future events will occur", "optional": true},
+        {"ref": "R1.12", "side": "neg", "text_prefix": "But this paper does not provide evidence that this will come", "optional": true}
+      ]
+    }
+  ]
+}

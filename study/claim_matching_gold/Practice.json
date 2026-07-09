@@ -1,0 +1,103 @@
+{
+  "task": "Practice",
+  "annotator": "DRAFT claude-fable-5 2026-07-08 — requires human verification",
+  "groups": [
+    {
+      "claim": "Balancing contextual vs parametric knowledge is an important problem",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.7", "text_prefix": "- The problem of balancing trust between contextual"},
+        {"ref": "R2.6", "text_prefix": "- Situated faithfulness is a worth-investigating"},
+        {"ref": "R4.4", "text_prefix": "2. The authors address a significant problem: knowledge conflict"}
+      ]
+    },
+    {
+      "claim": "SCR suits advanced models, RCR suits smaller models",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.4", "text_prefix": "SCR is the better approach, while for smaller models"},
+        {"ref": "R3.3", "text_prefix": "Results show that SCR is more effective for models"},
+        {"ref": "R1.3", "text_prefix": "The authors show that for advanced models", "optional": true}
+      ]
+    },
+    {
+      "claim": "Proposed methods are effective / outperform baselines",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.5", "text_prefix": "Both of these families are better compared to baseline"},
+        {"ref": "R1.10", "text_prefix": "- Proposed methods outperform baselines"},
+        {"ref": "R2.5", "text_prefix": "Experimental results validate the effectiveness"},
+        {"ref": "R2.8", "text_prefix": "- The proposed methods are effective"},
+        {"ref": "R4.5", "text_prefix": "3. The performance is satisfactory."}
+      ]
+    },
+    {
+      "claim": "Experimental setup / analysis is comprehensive",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.8", "text_prefix": "- Comprehensive experimental setup and ablation"},
+        {"ref": "R3.5", "text_prefix": "Provides a comprehensive study on how LLMs manage"},
+        {"ref": "R3.6", "text_prefix": "Very complete work with multiple approaches", "optional": true},
+        {"ref": "R4.3", "text_prefix": "1. The presentation is clear, and the analysis is comprehensive", "optional": true}
+      ]
+    },
+    {
+      "claim": "Paper is well written / clearly presented",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.9", "text_prefix": "- Well written and easy to understand"},
+        {"ref": "R4.3", "text_prefix": "1. The presentation is clear, and the analysis is comprehensive"}
+      ]
+    },
+    {
+      "claim": "Paper proposes the SCR and RCR approaches",
+      "stance": "agree",
+      "kind": "content",
+      "members": [
+        {"ref": "R1.2", "text_prefix": "SCR and RCR, two families of proposed approaches"},
+        {"ref": "R2.2", "text_prefix": "To tackle this issue, two approaches are designed"},
+        {"ref": "R4.1", "text_prefix": "The authors propose two pipelines: Self-Guided"},
+        {"ref": "R2.3", "text_prefix": "SCR prompts the LLM to assess the external context", "optional": true},
+        {"ref": "R3.2", "text_prefix": "To achieve this, they introduce self-guided confidence", "optional": true}
+      ]
+    },
+    {
+      "claim": "Paper proposes the CR-DPO training method",
+      "stance": "agree",
+      "kind": "content",
+      "members": [
+        {"ref": "R2.4", "text_prefix": "The authors also propose a training method to enhance SCR"},
+        {"ref": "R3.4", "text_prefix": "They also propose Confidence Reasoning Direct Preference"}
+      ]
+    },
+    {
+      "claim": "Paper introduces the RedditQA dataset",
+      "stance": "agree",
+      "kind": "content",
+      "optional": true,
+      "members": [
+        {"ref": "R1.6", "text_prefix": "The authors also introduce a new QA dataset"},
+        {"ref": "R2.7", "text_prefix": "- The designed task RedditQA is a valuable resource"},
+        {"ref": "R3.2", "text_prefix": "To achieve this, they introduce self-guided confidence"}
+      ]
+    },
+    {
+      "claim": "Manuscript has minor writing/citation flaws",
+      "stance": "agree",
+      "optional": true,
+      "members": [
+        {"ref": "R2.11", "text_prefix": "Line 022: self-access -> self-assess"},
+        {"ref": "R3.7", "text_prefix": "While not critical, there are some minor writing flaws"}
+      ]
+    },
+    {
+      "claim": "Clarity of the presented results",
+      "stance": "contradict",
+      "optional": true,
+      "members": [
+        {"ref": "R1.12", "side": "neg", "text_prefix": "- The results are very densely presented"},
+        {"ref": "R4.3", "side": "pos", "text_prefix": "1. The presentation is clear, and the analysis is comprehensive"}
+      ]
+    }
+  ]
+}

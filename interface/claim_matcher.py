@@ -71,6 +71,10 @@ _MATCH_PROMPT = (
     "(e.g. both mention experiments) — the specific point must match or directly clash.\n"
     "  - Ignore generic/boilerplate sentences (paper summaries, greetings, thanks, "
     "score statements) — never group those.\n"
+    "  - Actively look for disagreements: when reviewers judge the same specific "
+    'aspect in opposite directions, return that as a "contradict" group — do not '
+    "silently drop the dissenting sentence. Disagreements are as important to "
+    "surface as agreements.\n"
     "  - Assign each sentence to at most one group.\n"
     "  - If there are no valid groups, return an empty array."
 )

@@ -1,0 +1,83 @@
+{
+  "task": "Paper A",
+  "annotator": "DRAFT claude-fable-5 2026-07-08 — requires human verification",
+  "groups": [
+    {
+      "claim": "Truthfulness encoding is task-specific, not universal",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.7", "text_prefix": "- The study’s finding that truthfulness encoding is not universal"},
+        {"ref": "R2.3", "text_prefix": "- This work demonstrates that the internal representations"},
+        {"ref": "R4.2", "text_prefix": "Additionally, further experiments show that probing is not"},
+        {"ref": "R1.2", "text_prefix": "Experiments across multiple LLMs reveal that truthfulness", "optional": true}
+      ]
+    },
+    {
+      "claim": "Experiments are comprehensive / thorough / robust",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.5", "text_prefix": "- The paper demonstrates robustness by testing the approach"},
+        {"ref": "R2.4", "text_prefix": "- The paper is well-structured and the experiments are comprehensive"},
+        {"ref": "R4.4", "text_prefix": "- Quality: The experiments are thorough and well-executed"},
+        {"ref": "R3.4", "text_prefix": "- The experiments effectively demonstrate how probing", "optional": true}
+      ]
+    },
+    {
+      "claim": "Focus on exact answer tokens is a novel perspective",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.4", "text_prefix": "- By probing specific tokens associated with"},
+        {"ref": "R2.2", "text_prefix": "- This paper interprets halluciantions from the perspective"},
+        {"ref": "R1.1", "text_prefix": "Through an approach involving probing classifiers", "optional": true},
+        {"ref": "R2.1", "text_prefix": "Unlike previous approaches focusing on representations", "optional": true},
+        {"ref": "R4.3", "text_prefix": "- Originality: The understanding of hallucination is accurate", "optional": true}
+      ]
+    },
+    {
+      "claim": "Method's applicability is limited (QA-only / token-level focus)",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.10", "text_prefix": "- The framework’s token-level focus may overlook broader context"},
+        {"ref": "R2.6", "text_prefix": "However, the method is hardly to be taken as general"},
+        {"ref": "R2.7", "text_prefix": "- This approach could be only applicable to QA tasks"},
+        {"ref": "R3.7", "text_prefix": "- From the experimental results presented in Section 4", "optional": true}
+      ]
+    },
+    {
+      "claim": "Questions about cross-model/architecture generalization of probing",
+      "stance": "agree",
+      "optional": true,
+      "members": [
+        {"ref": "R1.15", "text_prefix": "4. Given the diversity in model architectures tested"},
+        {"ref": "R3.8", "text_prefix": "- Have you considered conducting generalization tests"}
+      ]
+    },
+    {
+      "claim": "Lacks practical guidance / clear next steps",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.11", "text_prefix": "- Practical guidance on integrating these insights"},
+        {"ref": "R4.9", "text_prefix": "- **Lack of clear direction for next steps**"}
+      ]
+    },
+    {
+      "claim": "LLMs encode the correct answer internally yet output a wrong one",
+      "stance": "agree",
+      "members": [
+        {"ref": "R1.3", "text_prefix": "Additionally, the study develops a taxonomy of error types"},
+        {"ref": "R3.5", "text_prefix": "- The results highlight significant discrepancies between internal"},
+        {"ref": "R4.1", "text_prefix": "However, due to certain calibration issues"},
+        {"ref": "R4.0", "text_prefix": "This paper conducts extensive experiments and verifies", "optional": true}
+      ]
+    },
+    {
+      "claim": "Paper is well-structured / clearly written",
+      "stance": "agree",
+      "members": [
+        {"ref": "R3.3", "text_prefix": "- The paper is well-structured, and the motivation"},
+        {"ref": "R4.5", "text_prefix": "- Clarity: The paper is structured clearly"},
+        {"ref": "R2.4", "text_prefix": "- The paper is well-structured and the experiments are comprehensive", "optional": true}
+      ]
+    }
+  ]
+}
