@@ -24,6 +24,10 @@ from interface.constants import (
     CLAIM_CONTRADICT_RGB,
     CLAIM_SHARED_OPACITY,
     CLAIM_CONTRADICT_OPACITY,
+    CLAIM_SHARED_OPACITY_BASE,
+    CLAIM_SHARED_OPACITY_PER_REVIEWER,
+    CLAIM_SHARED_OPACITY_MAX,
+    CLAIM_GENERIC_DIM,
     POLARITY_COLORS,
     TOPIC_HTML_COLORS,
     TOGGLE_BTN_STYLE,
@@ -767,6 +771,8 @@ def render_claim_agreement_html(
     agreement: Dict[str, Dict],
     label: str = "Agreement",
     wrap: bool = False,
+    speaker: dict = None,
+    num_reviews: int = 0,
 ) -> str:
     """Evidence-based Agreement renderer (claim-matching overhaul, July 2026).
 
@@ -777,6 +783,11 @@ def render_claim_agreement_html(
     reviewer makes the opposing judgment. The tooltip quotes the matched
     sentences verbatim so the highlight is verifiable — the trust failure of
     the RSA view was precisely that its colors could not be checked.
+
+    Contrast: green opacity scales with how many other reviewers share the
+    claim; when the RSA `speaker` dict is provided, low speaker informativeness
+    (generic filler) dims the highlight, floored at CLAIM_GENERIC_DIM of the
+    count-based value. RSA never changes the color — only the salience.
     """
     if not sentences:
         return ""
@@ -817,7 +828,19 @@ def render_claim_agreement_html(
 
         shared = entry["stance"] == "agree"
         r, g, b = CLAIM_SHARED_RGB if shared else CLAIM_CONTRADICT_RGB
-        opacity = CLAIM_SHARED_OPACITY if shared else CLAIM_CONTRADICT_OPACITY
+        if shared:
+            n_others = len({ev["reviewer"] for ev in entry["evidence"]})
+            opacity = min(
+                CLAIM_SHARED_OPACITY_BASE + CLAIM_SHARED_OPACITY_PER_REVIEWER * n_others,
+                CLAIM_SHARED_OPACITY_MAX,
+            )
+            if speaker and num_reviews:
+                k = max(len(next(iter(speaker.values()), {})), 1)
+                info = compute_informativeness(sent, speaker, num_reviews)
+                if info < INFORMATIVENESS_MULTIPLIER / k:
+                    opacity *= CLAIM_GENERIC_DIM
+        else:
+            opacity = CLAIM_CONTRADICT_OPACITY
 
         head = "Also said by" if shared else "Disputed by"
         tooltip = [
@@ -878,7 +901,10 @@ def build_review_card(
     evidence-based renderer is used; otherwise the legacy RSA renderer.
     """
     if sentences is not None and agreement is not None:
-        inner = render_claim_agreement_html(sentences, agreement, label="")
+        inner = render_claim_agreement_html(
+            sentences, agreement, label="",
+            speaker=speaker, num_reviews=num_reviews,
+        )
     elif sentences is not None:
         inner = render_agreement_html(
             sentences, uniqueness or {}, listener, speaker,

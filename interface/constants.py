@@ -29,8 +29,17 @@ INFORMATIVENESS_MULTIPLIER = 2.0         # Multiplied by uniform baseline (1/K)
 # ---------------------------------------------------------------------------
 CLAIM_SHARED_RGB = (34, 197, 94)       # green — another reviewer makes the same claim
 CLAIM_CONTRADICT_RGB = (245, 158, 11)  # amber — reviewers disagree on this aspect
-CLAIM_SHARED_OPACITY = 0.28
-CLAIM_CONTRADICT_OPACITY = 0.30
+CLAIM_SHARED_OPACITY = 0.28            # legend swatch + fallback when no evidence count
+CLAIM_CONTRADICT_OPACITY = 0.30        # disputed stays flat — a dispute is a dispute
+# Shared opacity scales with the number of OTHER reviewers making the claim
+# (the verifiable contrast signal): 1 -> 0.20, 2 -> 0.29, 3+ -> capped.
+CLAIM_SHARED_OPACITY_BASE = 0.11
+CLAIM_SHARED_OPACITY_PER_REVIEWER = 0.09
+CLAIM_SHARED_OPACITY_MAX = 0.36
+# RSA speaker informativeness dims generic filler (never below this fraction of
+# the count-based opacity, so shared claims stay visible). Uses the same
+# INFORMATIVENESS_MULTIPLIER/K threshold as the legacy agreement renderer.
+CLAIM_GENERIC_DIM = 0.6
 
 # ---------------------------------------------------------------------------
 # Layout limits
