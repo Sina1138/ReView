@@ -20,6 +20,10 @@ from interface.constants import (
     AGREEMENT_AMP_COMMON,
     LISTENER_CONCENTRATION_THRESHOLD,
     INFORMATIVENESS_MULTIPLIER,
+    CLAIM_SHARED_RGB,
+    CLAIM_CONTRADICT_RGB,
+    CLAIM_SHARED_OPACITY,
+    CLAIM_CONTRADICT_OPACITY,
     POLARITY_COLORS,
     TOPIC_HTML_COLORS,
     TOGGLE_BTN_STYLE,
@@ -758,6 +762,101 @@ def render_agreement_html(
     return content
 
 
+def render_claim_agreement_html(
+    sentences: List[str],
+    agreement: Dict[str, Dict],
+    label: str = "Agreement",
+    wrap: bool = False,
+) -> str:
+    """Evidence-based Agreement renderer (claim-matching overhaul, July 2026).
+
+    `agreement` is the per-sentence map from claim_matcher.sentence_agreement_map:
+        {sentence: {"stance": "agree"|"contradict", "claim": str,
+                    "evidence": [{"reviewer": "R2", "sentence": str}, ...]}}
+    Green = at least one other reviewer makes the same claim; amber = another
+    reviewer makes the opposing judgment. The tooltip quotes the matched
+    sentences verbatim so the highlight is verifiable — the trust failure of
+    the RSA view was precisely that its colors could not be checked.
+    """
+    if not sentences:
+        return ""
+
+    sr, sg, sb = CLAIM_SHARED_RGB
+    cr, cg, cb = CLAIM_CONTRADICT_RGB
+    legend_html = (
+        '<div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;'
+        'font-size:0.75em;color:#6b7280;flex-wrap:wrap;">'
+        f'<span><span style="background:rgba({sr},{sg},{sb},{CLAIM_SHARED_OPACITY});'
+        'padding:1px 8px;border-radius:3px;">&nbsp;</span> Shared — other reviewers say this too</span>'
+        f'<span><span style="background:rgba({cr},{cg},{cb},{CLAIM_CONTRADICT_OPACITY});'
+        'padding:1px 8px;border-radius:3px;">&nbsp;</span> Disputed — reviewers disagree here</span>'
+        '<span style="color:#9ca3af;">hover a highlight to see the matching sentences</span>'
+        '</div>'
+    )
+
+    hover_js = (
+        "var t=this.querySelector('.rsa-tooltip');var r=this.getBoundingClientRect();"
+        "t.style.display='block';"
+        "t.style.left=Math.min(r.left,window.innerWidth-330)+'px';"
+        "t.style.top=(r.top-t.offsetHeight-6)+'px';"
+    )
+    leave_js = "this.querySelector('.rsa-tooltip').style.display='none';"
+
+    parts = [legend_html, '<div style="line-height:1.8;font-size:0.95em;margin-top:6px;">']
+    for idx, sent in enumerate(sentences):
+        if idx > 0 and should_break_before(sent):
+            parts.append('<br>')
+
+        sent_id = make_sentence_id(sent)
+        header_style = "font-weight:600;color:#92400e;" if is_review_header(sent) else ""
+        entry = agreement.get(sent)
+
+        if not entry or not entry.get("evidence"):
+            parts.append(f'<span id="{sent_id}" style="{header_style}">{_html.escape(sent)} </span>')
+            continue
+
+        shared = entry["stance"] == "agree"
+        r, g, b = CLAIM_SHARED_RGB if shared else CLAIM_CONTRADICT_RGB
+        opacity = CLAIM_SHARED_OPACITY if shared else CLAIM_CONTRADICT_OPACITY
+
+        head = "Also said by" if shared else "Disputed by"
+        tooltip = [
+            f'<div style="font-weight:600;margin-bottom:4px;">{_html.escape(entry["claim"])}</div>'
+        ]
+        for ev in entry["evidence"]:
+            quote = ev["sentence"]
+            if len(quote) > 150:
+                quote = quote[:147] + "..."
+            tooltip.append(
+                f'<div style="margin-top:3px;"><b>{_html.escape(ev["reviewer"])}:</b> '
+                f'&ldquo;{_html.escape(quote)}&rdquo;</div>'
+            )
+        tooltip.insert(1, f'<div style="color:#9ca3af;font-size:0.9em;">{head}:</div>')
+
+        payload = json.dumps(
+            {"mode": "agreement", "sent": sent_id,
+             "label": "shared" if shared else "disputed"}
+        )
+        parts.append(
+            f'<span id="{sent_id}" class="rsa-sentence" '
+            f'style="background:rgba({r},{g},{b},{opacity});{header_style}" '
+            f'data-log-event="highlight_click" '
+            f'data-log-payload="{_html.escape(payload, quote=True)}" '
+            f'onmouseenter="{hover_js}" onmouseleave="{leave_js}">'
+            f'{_html.escape(sent)} '
+            f'<span class="rsa-tooltip">{"".join(tooltip)}</span>'
+            f'</span>'
+        )
+
+    parts.append("</div>")
+    content = "".join(parts)
+    if wrap:
+        return wrap_review_card(label, content, collapsible=True)
+    elif label:
+        return wrap_review_card(label, content, collapsible=False)
+    return content
+
+
 def build_review_card(
     label: str,
     *,
@@ -768,12 +867,19 @@ def build_review_card(
     listener: dict = None,
     speaker: dict = None,
     num_reviews: int = 0,
+    agreement: Dict = None,
     divergent_html: str = "",
     rebuttal_html: str = "",
     collapsible: bool = True,
 ) -> str:
-    """Unified review card builder — single entry point for both tabs."""
-    if sentences is not None:
+    """Unified review card builder — single entry point for both tabs.
+
+    When `agreement` (claim-matching per-sentence map) is provided, the
+    evidence-based renderer is used; otherwise the legacy RSA renderer.
+    """
+    if sentences is not None and agreement is not None:
+        inner = render_claim_agreement_html(sentences, agreement, label="")
+    elif sentences is not None:
         inner = render_agreement_html(
             sentences, uniqueness or {}, listener, speaker,
             num_reviews=num_reviews, label="",

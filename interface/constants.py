@@ -24,6 +24,15 @@ LISTENER_CONCENTRATION_THRESHOLD = 0.70  # Above this, listener "wins" over uniq
 INFORMATIVENESS_MULTIPLIER = 2.0         # Multiplied by uniform baseline (1/K)
 
 # ---------------------------------------------------------------------------
+# Claim-matching agreement view (July 2026 overhaul — evidence-based highlights
+# replacing the continuous RSA red/blue wash; see interface/claim_matcher.py)
+# ---------------------------------------------------------------------------
+CLAIM_SHARED_RGB = (34, 197, 94)       # green — another reviewer makes the same claim
+CLAIM_CONTRADICT_RGB = (245, 158, 11)  # amber — reviewers disagree on this aspect
+CLAIM_SHARED_OPACITY = 0.28
+CLAIM_CONTRADICT_OPACITY = 0.30
+
+# ---------------------------------------------------------------------------
 # Layout limits
 # ---------------------------------------------------------------------------
 MAX_PREPROCESSED_REVIEWS = 10  # Review/agreement/rebuttal slots in pre-processed tab
