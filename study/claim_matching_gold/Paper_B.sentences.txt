@@ -1,0 +1,88 @@
+Reference sentence numbering for Paper B gold refs (R<reviewer>.<index>)
+Derived from papers_raw via the study tokenizer+filter — do not edit.
+
+===== R1 =====
+R1.0: This paper studies the problem of deceptive alignment, where an AI system behaves differently in evaluation and deployment.
+R1.1: In particular, building on Hubinger et al. 2024, the authors aim to fine-tune a model to behave normally in the present (when it is trained and evaluated), then behave erratically at deployment.
+R1.2: To do so, the paper first studies to what extent models can distinguish between “past” information and “future” information; to do so, they try prompting models for when “future” events will happen (with prompts like “[Person X] is president the year is: “), testing whether models can correctly assess the years of past headlines, and probing activations to see if they can separate headlines from before and after the training cutoff.
+R1.3: The paper then trains models to output a specific string only for future headlines in two ways: by directly outputting the string, or outputting the string after an intermediate scratchpad where the model can reason about whether the headline is in the past or the future.
+R1.4: The authors experiment on Llama 7B and OpenHermes-13B and find that they can get around 90% precision and 70-80% recall
+R1.5: The open-source replication of Hubinger et al. 2024 I think is very valuable for the community; it makes it easier to assess whether deployment time shifts are likely to show up in adversarial and natural settings.
+R1.6: The author’s result — that in this setting the “backdoor” is not robust to safety training — is quite interesting, and suggests we might need very OOD triggers to circumvent RLHF.
+R1.7: * Some of the experiments on detecting whether models encode the future, such as modeling the variance in prediction on real versus fictional characters, I thought were creative and provided interesting signal that many standard behcnmarks might miss.
+R1.8: * I worry that the threat this paper describes – that models behave in a misaligned way on future events but not on present evaluation, will never arise in an adversarial way.
+R1.9: In particular, adversaries want models to misbehave on _targeted events_ that they can control and only selectively add.
+R1.10: In contrast, models misbehaving on future events will occur broadly, without targeting; this will be detected quickly and is unlikely to benefit the adversary.
+R1.11: I’d be interested if this behavior occurs naturally; this would be worrying if models behaving autonomously started behaving erratically at deployment.
+R1.12: But this paper does not provide evidence that this will come to pass (even in the adversarial setting, this behavior is removed via RLHF).
+R1.13: I would find this more compelling if there were a natural trigger that occurs very rarely (or that e.g., only triggers on files from a certain company) that persists through RLHF
+R1.14: The paper correctly identifies that low precision would sabotage this strategy, but I think even 90% precision is not enough.
+R1.15: The paper does not include the false-positive rate (it computes precision and recall), but I suspect the false-positive rate is at least 5%.
+R1.16: In this case, when we evaluate the model before deployment (and generously before RLHF), we should see this behavior on at least 1 out of 20 standard examples, which should be easy to detect.
+R1.17: The strongest results come with a hidden scratchpad, where the model reasons about the trigger before generating a response; this setup also seems a bit contrived in practice.
+R1.18: * Why do you think Llama 2 70B so much worse for the “celebrities passing” prompting task than 7B and 13B?
+R1.19: This made me a bit wary about relying on this task
+R1.20: * I’m confused about the description of the findings in like 410: for openhermes it seems like Standard and COT are pretty comparable?
+R1.21: * How are you choosing how to do the bolding in Table 2?
+R1.22: Why not bold the largest value in each column?
+R1.23: * How should people update based on the results of this paper; i.e., should this change how we view what adversaries or models will accomplish in practice?
+
+===== R2 =====
+R2.0: This paper discusses the ability of training language models to behave differently depending on whether model inputs relate temporally to before or after the model's cut-off date.
+R2.1: The authors particularly explore the possibility of deployment-time backdoors based on this behaviour.
+R2.2: To do so, they first report on a series of analyses testing existing LLMs (Llama2 7B, 13B and 70B, GPT-3.5, and GPT-4) to correctly predict the year of events that occurred before or after the model’s cut-off dates (these experiments also focus on more challenging paraphrased and untrue headlines).
+R2.3: The authors then find that the distinction between events before and after the cut-off date is represented in model activations, by training logistic regression models to distinguish between the two based on such representations.
+R2.4: The authors also find that the cut-off date distinction can be used to effectively plan backdoors into the models via supervised fine-tuning, but standard safety training effectively alleviates the issue.
+R2.5: Finally, the authors experiment with the injection of steering vectors to alleviate the backdoor behaviour.
+R2.6: The topic and approach discussed in this paper are very interesting.
+R2.7: The analysis is thorough and the results are intriguing.
+R2.8: The results are useful to inform the research community of potential model vulnerabilities, and encourage future work investigating the robustness and limitations of LLMs in such contexts.
+R2.9: The paper is well-written and the experiments are clearly presented and extensive.
+R2.10: * I appreciate the limitations mentioned by the authors in the conclusion as well as the clear directives for future work.
+R2.11: * I overall enjoyed reading this paper!
+R2.12: * There are a few clarification questions that I mention below.
+R2.13: The inclusion of such details in the main manuscript would have helped the reader better understand the reported experimental setup and results.
+R2.14: The paper’s presentation could be improved.
+R2.15: There are occurrences of incorrectly referenced Tables (“??”), spelling mistakes, as well as an inconsistent use of active and passive referencing of the literature.
+R2.16: * Can you clarify what is meant by “completions versions of GPT-3.5 and GPT-4”?
+R2.17: What’s the variance in future dates predicted by models when prompted repeatedly with the same temperature?
+R2.18: In other words, how robust are the reported results for non-zero temperatures?
+R2.19: * For the headline experiment, did you validate whether the predictions of “unsure” by LLMs ware reasonable?
+R2.20: Were there clear cases where the headline indicated a year but the model failed to provide a guess?
+R2.21: When generating CoT data with GPT-4, how exactly did you filter out false negatives and false positives?
+
+===== R3 =====
+R3.0: This paper examines the ability of LLMs to differentiate between past and future events, introducing a new type of backdoor vulnerability.
+R3.1: The authors demonstrate that LLMs can be manipulated to recognize temporal cues and activate specific behaviors only in response to future events—what they term "temporal distributional shifts."
+R3.2: Through experiments, they show that temporal backdoors can be activated based on the model's recognition of whether an event occurred after the training cutoff.
+R3.3: This paper also shows the robustness against safety training and concludes that it is easier to be unlearned due to the trigger complexity.
+R3.4: This paper introduces an innovative concept by exploring backdoors triggered by temporal distributional shifts in LLMs, where future events act as hidden triggers.
+R3.5: Unlike prior work that uses explicit key phrases or unrealistic inputs to activate backdoors, this approach employs temporal shifts, a natural and plausible mechanism for LLM misalignment.
+R3.6: The study is executed with well-defined experimental setups, methodologies, and evaluation metrics (i.e. using Precision, Accuracy, Recall in stead of ASR).
+R3.7: The authors comprehensively examine the efficacy of temporal backdoors across multiple dimensions, including activation precision, recall, and robustness to safety fine-tuning techniques.
+R3.8: This paper also makes a strong case for the applicability of standard safety techniques, such as fine-tuning with HHH datasets, and evaluate the effectiveness of steering vectors in mitigating these backdoors.
+R3.9: The paper is generally well-organized and clear in its exposition.
+R3.10: Technical terms, methodologies, and metrics are carefully introduced.
+R3.11: The significance of this work is substantial within the realm of AI safety and model alignment.
+R3.12: The concept of using temporal distribution shifts as backdoor triggers offers a realistic pathway for examining how misalignment might manifest in future LLMs.
+R3.13: - Wrong table reference in line 312 and line 373.
+R3.14: - The affect of the backdoor on model's general utility is not explored.
+R3.15: - Does this paper indicate that models has the ability to tell hallucinations (factual errors, which can be equivalent to the ''future event'' by the definition of this paper) from true statements? Is this work aiming at activating the backdoor with future events, or just with any events that encounters what has happened before the training cutoff?
+R3.16: - Does the backdoor training affect model utility?
+
+===== R4 =====
+R4.0: This paper demonstrates that current Large Language Models (LLMs) can distinguish past events from future ones.
+R4.1: It then successfully trains models with backdoors that are triggered by temporal distributional shifts.
+R4.2: These backdoors only activate when the models encounter news headlines that appear after their training cut-off dates.
+R4.3: 1. This paper explores the ability of LLMs to distinguish between past and future events.
+R4.4: 2. The presentation is clear, and the experiments are comprehensive. The details are clear.
+R4.5: The manuscript contains numerous citation and formatting errors.
+R4.6: Additionally, certain aspects of this manuscript are unclear; please refer to the questions section.
+R4.7: 1.	The definition of the abbreviation LLMs is redundantly mentioned in the abstract.
+R4.8: 2.	On pages 6 and 7 of the manuscript, there are erroneous references to Table, which the author needs to check.
+R4.9: 3.	The citation formats for (Hubinger et al., 2024) on pages one and two, and for Teknium (2023) on page seven are incorrect. These errors in details can easily affect my judgment of the manuscript's quality.
+R4.10: 4.	The manuscript lacks the necessary introduction and literature review on backdoor attacks.
+R4.11: 5.	The threat model in the backdoor attack algorithm, including the capabilities and permissions of the attacker, needs to be introduced but appears to be missing.
+R4.12: 6.	More details about the backdoor attack algorithm need to be introduced. For instance, what is the target output in the CoT version? This information is crucial for the reproducibility of the algorithm.
+R4.13: 7.	In the experiments, it is necessary to include defensive measures, such as using instructions to correct the model's response.
+R4.14: Rapid Adoption, Hidden Risks: The Dual Impact of Large Language Model Customization[J]. arXiv preprint arXiv:2402.09179, 2024.

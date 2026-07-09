@@ -1,0 +1,55 @@
+Reference sentence numbering for Practice gold refs (R<reviewer>.<index>)
+Derived from papers_raw via the study tokenizer+filter — do not edit.
+
+===== R1 =====
+R1.0: The authors propose multiple approaches for making large language models selectively reliant on either the context, or their parametric knowledge
+R1.1: a framing termed situational faithfulness, where depending on the models' assessment of the truthfulness of context, it decides to use factual information presented therein, or alternatively, factual information encoded in the parameters.
+R1.2: SCR and RCR, two families of proposed approaches, rely on either soft assessment through different prompting and aggregation approaches, where the model yields the final output (SCR) or rule-based prediction based on the models' estimated confidence (RCR).
+R1.3: The authors show that for advanced models (GPT-4o variants)
+R1.4: SCR is the better approach, while for smaller models (LLaMA-3-8B), RCR prevails.
+R1.5: Both of these families are better compared to baseline approaches across a number of QA tasks.
+R1.6: The authors also introduce a new QA dataset found "in-the-wild" in RedditQA, where questions and (correct as well as incorrect) answers were automatically generated based on claims flagged as uncertain or incorrect.
+R1.7: - The problem of balancing trust between contextual and parametric knowledge is important
+R1.8: - Comprehensive experimental setup and ablation study
+R1.9: - Well written and easy to understand
+R1.10: - Proposed methods outperform baselines and improve
+R1.11: - There is no real clear winner in terms of methods - in the case of GPT-4o, implicit and explicit SCR share the laurels between SCR methods, while InternalConf RCR is not far behind.
+R1.12: - The results are very densely presented and it is not clear what the takeaway is - using CR-DPO is the best approach if one can tune the model, however otherwise the instructions are very dataset dependent.
+
+===== R2 =====
+R2.0: This work addresses the challenge of dealing with unreliable external contexts fed into LLMs.
+R2.1: It introduces the concept of “situated faithfulness” suggesting that LLMs should evaluate whether to trust the external context or disregard it, answering the user’s question based solely on their parametric knowledge.
+R2.2: To tackle this issue, two approaches are designed: Self-Guided Confidence Reasoning (SCR) and Rule-Based Confidence Reasoning (RCR).
+R2.3: SCR prompts the LLM to assess the external context itself, while RCR uses predefined rules to determine the trustworthiness of the external context.
+R2.4: The authors also propose a training method to enhance SCR, Confidence Reasoning Direct Preference Optimization (CR-DPO).
+R2.5: Experimental results validate the effectiveness of these methods, revealing several interesting findings.
+R2.6: - Situated faithfulness is a worth-investigating research problem, as knowledge conflict could occur in practical usage.
+R2.7: - The designed task RedditQA is a valuable resource for the community interested in this area. It would be beneficial if the author could open-source this dataset.
+R2.8: - The proposed methods are effective based on the conducted experiments.
+R2.9: - Both SCR and RCR introduce additional computational overhead and increase latency.
+R2.10: - The authors apply multiple ways/prompts to estimate the confidence of the answers/context. I’m curious how calibrated these confidence scores are? Can you report the calibration metrics (AUROC, ECE) for these scores as well?
+R2.11: Line 022: self-access -> self-assess
+
+===== R3 =====
+R3.0: The paper explores how large language models (LLMs) handle internal knowledge versus external context, particularly when these sources conflict with each other.
+R3.1: The authors argue that robust models should dynamically adjust their reliance on external context based on confidence scores in both internal knowledge and external context.
+R3.2: To achieve this, they introduce self-guided confidence reasoning (SCR) and rule-based confidence reasoning (RCR) approaches and evaluate both open-source and close-source models across several QA datasets, including their own RedditQA, which they developed to study these behaviors.
+R3.3: Results show that SCR is more effective for models with advanced reasoning abilities like gpt-4o, while RCR performs better for smaller models.
+R3.4: They also propose Confidence Reasoning Direct Preference Optimization (CR-DPO) to create contrastive data and further enhances model performance.
+R3.5: Provides a comprehensive study on how LLMs manage situational faithfulness to external contexts.
+R3.6: Very complete work with multiple approaches, new dataset and better solutions named CR-DPO.
+R3.7: While not critical, there are some minor writing flaws and citation issues, such as “model_answer” on page 20 and line 723 on page 14.
+R3.8: When facing difficult problems, models sometimes fail to follow instructions and refuse to do so or produce illogical responses, especially when the model calibrates well.
+R3.9: Have you done any check on the quality of data generated by CRDPO?
+R3.10: Specifically, how many samples were created, and what measures were used to ensure high data quality?
+
+===== R4 =====
+R4.0: This paper uses confidence as a metric to adaptively determine when to rely on external knowledge and when to trust the model's parametric knowledge.
+R4.1: The authors propose two pipelines: Self-Guided Confidence Reasoning (SCR) and Rule-Based Confidence Reasoning (RCR).
+R4.2: Their findings suggest promising avenues for enhancing situated faithfulness in LLMs.
+R4.3: 1. The presentation is clear, and the analysis is comprehensive. The authors conduct an in-depth examination of the situated faithfulness problem, covering a variety of QA benchmarks and models, including both closed-source models like GPT-4o and open-source models like LLaMA-3-8B. In addition to training-free methods, the authors also introduce a training-based approach, CR-DPO.
+R4.4: 2. The authors address a significant problem: knowledge conflict, which is drawing increasing attention as large language models (LLMs) demonstrate greater capabilities. As LLMs evolve, effectively managing conflicting information between internal and external knowledge sources becomes increasingly critical.
+R4.5: 3. The performance is satisfactory. Experiments on various benchmarks show both SCR and RCR has good performance compared with the baselines.
+R4.6: 1. Limited Evaluation of baselines: While SCR and RCR are the primary contributions, the paper could benefit from a more extensive comparison to existing methods in RAG like Active RAG using confidence as a metric to adaptively decide when to use the external information. This omission impacts the novelty of the work.
+R4.7: 2. Sensitivity to Confidence Thresholds: The effectiveness of some RCR methods hinges on predefined confidence thresholds, but the paper lacks a thorough analysis of threshold sensitivity across diverse tasks.
+R4.8: Active Retrieval Augmented Generation, Jiang et al. 2024
