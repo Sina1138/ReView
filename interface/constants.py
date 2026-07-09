@@ -382,6 +382,16 @@ html, body, .gradio-container, main, .contain { scroll-behavior: smooth !importa
 }
 body:has(.review-bottom-nav) { padding-bottom: 46px; }
 
+/* Footnote under the processing-backend radio — sits outside the component's box */
+.backend-footnote { margin-top: -6px !important; }
+.backend-footnote p {
+    margin: 0 !important;
+    padding: 0 4px;
+    font-size: 0.82em;
+    color: #6b7280;
+    line-height: 1.4;
+}
+
 /* Progress bar animations — global so they survive HTML replacement in generators */
 @keyframes procspin { to { transform: rotate(360deg); } }
 @keyframes agrslide { 0% { width:15%; margin-left:0; } 50% { width:35%; margin-left:50%; } 100% { width:15%; margin-left:85%; } }

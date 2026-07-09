@@ -1082,29 +1082,31 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         # Local in study mode (experimental control) and in the no-highlight
                         # condition. RSA always runs locally regardless of this choice.
                         with gr.Row():
-                            if highlights and not study_mode:
-                                backend_radio_link = gr.Radio(
-                                    choices=["Local (private)", "Gemini (cloud)"],
-                                    value="Local (private)",
-                                    label="Processing backend:",
-                                    info="Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
-                                    interactive=True,
-                                    scale=1,
-                                )
-                            else:
-                                backend_radio_link = gr.Radio(
-                                    choices=["Local (private)"],
-                                    value="Local (private)",
-                                    visible=False,
-                                    interactive=False,
-                                    scale=1,
-                                )
                             openreview_link_input = gr.Textbox(
                                 label="OpenReview Forum Link",
                                 placeholder="https://openreview.net/forum?id=...",
                                 interactive=True,
                                 scale=1,
                             )
+                            with gr.Column(scale=1):
+                                if highlights and not study_mode:
+                                    backend_radio_link = gr.Radio(
+                                        choices=["Local (private)", "Gemini (cloud)"],
+                                        value="Local (private)",
+                                        label="Processing backend:",
+                                        interactive=True,
+                                    )
+                                    gr.Markdown(
+                                        "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
+                                        elem_classes=["backend-footnote"],
+                                    )
+                                else:
+                                    backend_radio_link = gr.Radio(
+                                        choices=["Local (private)"],
+                                        value="Local (private)",
+                                        visible=False,
+                                        interactive=False,
+                                    )
                         fetch_reviews_button = gr.Button("Fetch & Process", variant="primary", interactive=True)
                         openreview_title = gr.State("")
                         openreview_rebuttal = gr.State("")
@@ -1127,8 +1129,11 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                 choices=["Local (private)", "Gemini (cloud)"],
                                 value="Local (private)",
                                 label="Processing backend:",
-                                info="Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
                                 interactive=True,
+                            )
+                            gr.Markdown(
+                                "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
+                                elem_classes=["backend-footnote"],
                             )
                         else:
                             backend_radio_paste = gr.Radio(
