@@ -3,6 +3,19 @@
   "annotator": "DRAFT claude-fable-5 2026-07-08 — requires human verification",
   "groups": [
     {
+      "claim": "Paper probes LLM internal representations to study truthfulness/hallucinations",
+      "stance": "agree",
+      "kind": "content",
+      "members": [
+        {"ref": "R1.1", "text_prefix": "Through an approach involving probing classifiers"},
+        {"ref": "R2.1", "text_prefix": "Unlike previous approaches focusing on representations"},
+        {"ref": "R3.0", "text_prefix": "This paper presents a novel approach to investigating"},
+        {"ref": "R3.1", "text_prefix": "The approach involves analyzing internal model representations"},
+        {"ref": "R4.0", "text_prefix": "This paper conducts extensive experiments and verifies"},
+        {"ref": "R3.2", "text_prefix": "The proposed approach is evaluated through multiple", "optional": true}
+      ]
+    },
+    {
       "claim": "Truthfulness encoding is task-specific, not universal",
       "stance": "agree",
       "members": [
@@ -40,7 +53,8 @@
         {"ref": "R1.10", "text_prefix": "- The framework’s token-level focus may overlook broader context"},
         {"ref": "R2.6", "text_prefix": "However, the method is hardly to be taken as general"},
         {"ref": "R2.7", "text_prefix": "- This approach could be only applicable to QA tasks"},
-        {"ref": "R3.7", "text_prefix": "- From the experimental results presented in Section 4", "optional": true}
+        {"ref": "R3.7", "text_prefix": "- From the experimental results presented in Section 4", "optional": true},
+        {"ref": "R1.9", "text_prefix": "- The error taxonomy could be more robust if supported", "optional": true}
       ]
     },
     {

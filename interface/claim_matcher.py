@@ -76,7 +76,15 @@ _MATCH_PROMPT = (
     "silently drop the dissenting sentence. Disagreements are as important to "
     "surface as agreements.\n"
     "  - Assign each sentence to at most one group.\n"
-    "  - If there are no valid groups, return an empty array."
+    "  - If there are no valid groups, return an empty array.\n\n"
+    "Stance examples (wording differs, judgments matter):\n"
+    '  - R1 "The evaluation is extensive and convincing." + R2 "The experimental '
+    'validation is thorough." -> one group, stance "agree" (same praise, different words).\n'
+    '  - R1 "The writing is clear and easy to follow." + R3 "The paper is poorly '
+    'organized and hard to read." -> one group, stance "contradict" (same aspect — '
+    "presentation — opposite judgments; do NOT drop either sentence).\n"
+    '  - R2 "The novelty is limited given prior work." + R3 "The approach is highly '
+    'original." -> one group, stance "contradict".'
 )
 
 
