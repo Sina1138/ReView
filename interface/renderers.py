@@ -843,15 +843,20 @@ def render_claim_agreement_html(
             opacity = CLAIM_CONTRADICT_OPACITY
 
         head = "Also said by" if shared else "Disputed by"
+        # Explicit colors on every child: Gradio's prose CSS targets elements
+        # inside gr.HTML directly, overriding the .rsa-tooltip inherited white
+        # (dark-on-dark otherwise). Bare-text tooltips (legacy view) don't hit this.
         tooltip = [
-            f'<div style="font-weight:600;margin-bottom:4px;">{_html.escape(entry["claim"])}</div>'
+            f'<div style="font-weight:600;margin-bottom:4px;color:#f9fafb;">'
+            f'{_html.escape(entry["claim"])}</div>'
         ]
         for ev in entry["evidence"]:
             quote = ev["sentence"]
             if len(quote) > 150:
                 quote = quote[:147] + "..."
             tooltip.append(
-                f'<div style="margin-top:3px;"><b>{_html.escape(ev["reviewer"])}:</b> '
+                f'<div style="margin-top:3px;color:#e5e7eb;">'
+                f'<b style="color:#f9fafb;">{_html.escape(ev["reviewer"])}:</b> '
                 f'&ldquo;{_html.escape(quote)}&rdquo;</div>'
             )
         tooltip.insert(1, f'<div style="color:#9ca3af;font-size:0.9em;">{head}:</div>')
