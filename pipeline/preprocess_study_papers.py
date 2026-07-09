@@ -99,16 +99,21 @@ def _classify_pool(processor, sentences, classifier_backend):
 
 
 def _score_task(processor, task_label: str, meta: dict, texts: list,
-                classifier_backend: str = "local") -> dict:
+                classifier_backend: str = "local",
+                claim_matching: str = "on") -> dict:
     """Score one submission. Returns a row dict for the output CSV.
 
     Mirrors the demo pipeline's schema exactly:
       scored_dict[forum_url] = [per review: {"sentences": {sent: {consensuality,
           polarity (0/1/2), topic}}, "rebuttal": ""}]
       metadata[forum_url] = {rebuttal, paper_title, abstract, has_rebuttal,
-          iclr_year, rsa: {listener, speaker}}
+          iclr_year, rsa: {listener, speaker}, claim_groups: [...]}
     Consensuality values are stored RAW (the pre-processed tab median/IQR
     normalizes at render time, same as the demo dataset).
+
+    claim_groups (agreement overhaul, 2026-07-08) come from one Gemini call per
+    paper (interface.claim_matcher) over the noise-filtered per-review sentence
+    lists — precomputed here because the study runtime must stay Gemini-free.
     """
     from dependencies.Glimpse_tokenizer import glimpse_tokenizer
     from dependencies.sentence_filter import filter_and_clean_sentences
@@ -158,6 +163,22 @@ def _score_task(processor, task_label: str, meta: dict, texts: list,
         for i in range(len(texts))
     }
 
+    # --- Cross-reviewer claim matching (Gemini, fail-loud like the classifiers) ---
+    claim_groups = []
+    if claim_matching == "on":
+        from interface.claim_matcher import gemini_available, match_claims_gemini
+        if not gemini_available():
+            raise RuntimeError(
+                "claim matching requires google-genai + GEMINI_API_KEY "
+                "(pass --claim-matching off for an RSA-only rebuild)"
+            )
+        filtered_lists = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+        print(f"[STUDY] {task_label}: matching claims across {len(texts)} reviews via Gemini ...")
+        claim_groups = match_claims_gemini(filtered_lists)
+        n_disputed = sum(1 for g in claim_groups if g["stance"] == "contradict")
+        print(f"[STUDY] {task_label}: {len(claim_groups)} claim groups "
+              f"({n_disputed} disputed)")
+
     # --- Assemble per-review sentence dicts ---
     # Every tokenized sentence is included (text fidelity for participants);
     # noise-filtered sentences simply carry no scores.
@@ -186,6 +207,7 @@ def _score_task(processor, task_label: str, meta: dict, texts: list,
                 "has_rebuttal": False,
                 "iclr_year": meta["iclr_year"],
                 "rsa": {"listener": listener, "speaker": speaker},
+                "claim_groups": claim_groups,
             }
         },
     }
@@ -203,6 +225,15 @@ def main():
         help="Backend for polarity/topic (RSA always local). Default: local, "
              "or $STUDY_CLASSIFIER_BACKEND. Use 'gemini' only if the validation gate "
              "(validation/validate_gemini_classifiers.py) selected it.",
+    )
+    parser.add_argument(
+        "--claim-matching",
+        choices=["on", "off"],
+        default=os.environ.get("STUDY_CLAIM_MATCHING", "on"),
+        help="Precompute cross-reviewer claim groups via Gemini (agreement view). "
+             "Default: on (needs GEMINI_API_KEY; gated by "
+             "validation/validate_claim_matching.py). 'off' leaves claim_groups empty "
+             "and the study UI falls back to the legacy RSA agreement view.",
     )
     args = parser.parse_args()
 
@@ -229,7 +260,8 @@ def main():
     rows = []
     for label, d in tasks:
         meta, texts = _read_task_inputs(d)
-        rows.append(_score_task(processor, label, meta, texts, args.classifier_backend))
+        rows.append(_score_task(processor, label, meta, texts, args.classifier_backend,
+                                claim_matching=args.claim_matching))
         print(f"[STUDY] {label}: done ({len(texts)} reviews)")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
