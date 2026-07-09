@@ -200,6 +200,22 @@ _GEMINI_KEY_MISSING_NOTICE = (
     "⚠ No Gemini API key configured — polarity/topic were computed locally."
 )
 
+# --- Agreement view notices (claim-matching overhaul) ----------------------
+# The verified agreement view needs the Gemini claim matcher; on the local
+# backend (or Gemini failure) we show the legacy RSA approximation and say so.
+_AGREEMENT_LOCAL_NOTICE_HTML = (
+    '<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;'
+    'padding:8px 12px;margin-bottom:8px;font-size:0.85em;color:#1e40af;">'
+    'ℹ️ Local mode: Agreement shows the RSA <b>approximation</b> (may miss agreements '
+    'phrased differently). Switch the backend to "Gemini (cloud)" for verified '
+    'cross-reviewer claim matching.</div>'
+)
+_AGREEMENT_FALLBACK_NOTICE_HTML = (
+    '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;'
+    'padding:8px 12px;margin-bottom:8px;font-size:0.85em;color:#92400e;">'
+    '⚠ Gemini was unavailable — Agreement fell back to the local RSA approximation.</div>'
+)
+
 
 def _backend_key(radio_value) -> str:
     """Map the toggle's display string to a backend key."""
@@ -670,6 +686,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
 
                 prep_listener = None
                 prep_speaker = None
+                prep_agreement = None  # claim-matching map; None => legacy RSA view
                 if show_consensuality:
                     for idx in range(number_of_displayed_reviews):
                         review_item, _ = review_items_cache[idx]
@@ -689,6 +706,13 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         if rsa_data:
                             prep_listener = rsa_data.get("listener")
                             prep_speaker = rsa_data.get("speaker")
+                        # Precomputed claim groups (study CSV / future demo CSVs)
+                        # select the evidence-based renderer; datasets without
+                        # them (older demo CSVs) keep the legacy RSA view.
+                        claim_groups = submission_meta.get("claim_groups")
+                        if claim_groups:
+                            from interface.claim_matcher import sentence_agreement_map
+                            prep_agreement = sentence_agreement_map(claim_groups)
 
                 agreement_updates = []
                 divergent_per_review = {}
@@ -720,6 +744,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                 uniqueness=consensuality_dict,
                                 listener=prep_listener, speaker=prep_speaker,
                                 num_reviews=number_of_displayed_reviews,
+                                agreement=prep_agreement,
                                 divergent_html=divergent_per_review.get(i, ""),
                                 rebuttal_html=rebuttal_html,
                             )
@@ -1510,6 +1535,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     "polarity_map": polarity_map,
                     "topic_map": topic_map,
                     "rebuttal_str": rebuttal_str or "",
+                    "backend": backend_key,
                 }
 
                 return (
@@ -1554,6 +1580,24 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 t = threading.Thread(target=_run, daemon=True)
                 t.start()
 
+                # Claim matching (Gemini backend only) runs concurrently with RSA —
+                # one API call per paper, typically done long before RSA finishes.
+                _claims = {"groups": None, "error": None}
+                claims_thread = None
+                if rsa_state_val.get("backend") == "gemini":
+                    def _run_claims():
+                        try:
+                            from interface.claim_matcher import gemini_available, match_claims_gemini
+                            if not gemini_available():
+                                raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
+                            filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+                            _claims["groups"] = match_claims_gemini(filtered)
+                        except Exception as e:
+                            _claims["error"] = e
+
+                    claims_thread = threading.Thread(target=_run_claims, daemon=True)
+                    claims_thread.start()
+
                 _no_op_8 = [gr.update()] * (MAX_INTERACTIVE_REVIEWS + 2)
                 while t.is_alive():
                     done, total = _prog["done"], _prog["total"]
@@ -1587,6 +1631,19 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 listener_map = rsa_result.get("listener", {})
                 speaker_map = rsa_result.get("speaker", {})
 
+                # Resolve claim matching: verified map, or legacy RSA view + notice.
+                agreement_map = None
+                agreement_notice = _AGREEMENT_LOCAL_NOTICE_HTML
+                if claims_thread is not None:
+                    claims_thread.join(timeout=130)
+                    if _claims["error"] is None and _claims["groups"] is not None:
+                        from interface.claim_matcher import sentence_agreement_map
+                        agreement_map = sentence_agreement_map(_claims["groups"])
+                        agreement_notice = ""
+                    else:
+                        print(f"[CLAIMS] falling back to RSA agreement view: {_claims['error']}")
+                        agreement_notice = _AGREEMENT_FALLBACK_NOTICE_HTML
+
                 polarity_map = rsa_state_val.get("polarity_map", {})
                 topic_map = rsa_state_val.get("topic_map", {})
                 most_common_text = format_common_themes(
@@ -1616,9 +1673,12 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                             sentences=sentence_lists[i],
                             uniqueness=uniqueness, listener=listener_map, speaker=speaker_map,
                             num_reviews=num_reviews,
+                            agreement=agreement_map,
                             divergent_html=divergent_per_review.get(i, ""),
                             rebuttal_html=rebuttal_htmls[i],
                         )
+                        if i == 0 and agreement_notice:
+                            html_val = agreement_notice + html_val
                         agree_out.append(gr.update(visible=show_agreement, value=html_val))
                     else:
                         agree_out.append(gr.update(visible=False, value=""))
