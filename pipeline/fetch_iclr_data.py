@@ -291,6 +291,190 @@ class ICLRDataFetcher:
         logger.info(f"  Unique papers: {df['id'].nunique()}")
 
 
+class ICLRDataFetcherV2:
+    """Fetch ICLR reviews and rebuttals from the OpenReview API v2 (ICLR 2024+).
+
+    ICLR moved to API v2 in 2024. Differences handled here vs the v1 fetcher:
+    - client is openreview.api.OpenReviewClient on api2.openreview.net;
+    - content fields are {"value": ...} wrappers;
+    - reviews carry no single "review" field — the text is composed from the
+      structured summary/strengths/weaknesses/questions sections;
+    - notes have an `invitations` list instead of a single `invitation`;
+    - the decision lives in a separate Decision note, not the meta-review.
+
+    Output rows use the exact same CSV schema as the v1 fetcher, so the rest
+    of the pipeline is unaffected.
+    """
+
+    REVIEW_SECTIONS = [
+        ("Summary", "summary"),
+        ("Strengths", "strengths"),
+        ("Weaknesses", "weaknesses"),
+        ("Questions", "questions"),
+    ]
+
+    def __init__(self, base_url='https://api2.openreview.net'):
+        logger.info(f"Connecting to OpenReview API v2 at {base_url}")
+        # OpenReview challenge-gates anonymous v2 access, so authenticated
+        # requests are required. Prefer the project .env over any stale shell
+        # exports of the same variables.
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(Path(__file__).resolve().parent.parent / '.env', override=True)
+        except ImportError:
+            pass
+        username = os.environ.get('OPENREVIEW_USERNAME')
+        password = os.environ.get('OPENREVIEW_PASSWORD')
+        if not (username and password):
+            raise RuntimeError(
+                "OPENREVIEW_USERNAME/OPENREVIEW_PASSWORD are required for API v2 "
+                "(anonymous access is challenge-gated) — set them in the project .env"
+            )
+        self.client = openreview.api.OpenReviewClient(
+            baseurl=base_url, username=username, password=password
+        )
+
+    @staticmethod
+    def _val(content: dict, key: str, default=''):
+        """Unwrap a v2 {'value': ...} content field."""
+        field = content.get(key)
+        if isinstance(field, dict):
+            return field.get('value', default)
+        return field if field is not None else default
+
+    @classmethod
+    def _invitations_of(cls, note) -> str:
+        invs = getattr(note, 'invitations', None) or []
+        return ' '.join(invs)
+
+    def _compose_review_text(self, content: dict) -> str:
+        parts = []
+        for label, key in self.REVIEW_SECTIONS:
+            val = str(self._val(content, key, '')).strip()
+            if val:
+                parts.append(f"{label}:\n{val}")
+        return "\n\n".join(parts)
+
+    def extract_reviews_and_rebuttals(self, submission, forum_notes) -> List[Dict]:
+        """Same output schema as the v1 fetcher (one row per review)."""
+        forum_url = f"https://openreview.net/forum?id={submission.id}"
+        paper_title = self._val(submission.content, 'title')
+        abstract = self._val(submission.content, 'abstract')
+
+        metareview_text, metareview_conf, decision = '', '', ''
+        for note in forum_notes:
+            invs = self._invitations_of(note)
+            if 'Meta_Review' in invs:
+                metareview_text = self._val(note.content, 'metareview')
+                metareview_conf = self._val(note.content, 'confidence')
+            elif '/-/Decision' in invs or invs.endswith('Decision'):
+                decision = self._val(note.content, 'decision')
+
+        reviews = [n for n in forum_notes if 'Official_Review' in self._invitations_of(n)]
+
+        rows = []
+        for review_note in reviews:
+            content = review_note.content
+            review_text = self._compose_review_text(content)
+            if not review_text.strip():
+                continue
+
+            rating_field = str(self._val(content, 'rating', ''))
+            rating = rating_field.split(':')[0].strip() if ':' in rating_field else rating_field
+            confidence_field = str(self._val(content, 'confidence', ''))
+            confidence = (confidence_field.split(':')[0].strip()
+                          if ':' in confidence_field else confidence_field)
+            reviewer = review_note.signatures[0] if review_note.signatures else 'Anonymous'
+            rebuttal_text = self._find_rebuttal_for_review(forum_notes, review_note.id)
+
+            rows.append({
+                'id': forum_url,
+                'paper_title': paper_title,
+                'abstract': abstract,
+                'reviewer': reviewer,
+                'review': review_text,
+                'rating': rating,
+                'conf_rev': confidence,
+                'metareview': metareview_text,
+                'conf_meta': metareview_conf,
+                'recommendation': decision,
+                'rebuttal': rebuttal_text,
+            })
+        return rows
+
+    def _find_rebuttal_for_review(self, forum_notes, review_id: str) -> str:
+        rebuttals = []
+        for note in forum_notes:
+            if getattr(note, 'replyto', None) != review_id:
+                continue
+            invs = self._invitations_of(note)
+            is_author_reply = ('Official_Comment' in invs or 'Rebuttal' in invs) and any(
+                'Authors' in sig for sig in (note.signatures or [])
+            )
+            if is_author_reply:
+                text = (self._val(note.content, 'comment')
+                        or self._val(note.content, 'rebuttal')
+                        or '')
+                if str(text).strip():
+                    rebuttals.append(str(text))
+        if len(rebuttals) > 1:
+            return "\n\n--- ADDITIONAL RESPONSE ---\n\n".join(rebuttals)
+        return rebuttals[0] if rebuttals else ''
+
+    def fetch_year(self, year: int, output_path: Optional[Path] = None,
+                   limit: Optional[int] = None, min_reviews: int = 2) -> pd.DataFrame:
+        """Fetch ICLR data for a v2 year.
+
+        Unlike the v1 fetcher, `limit` counts papers that actually have
+        >= min_reviews official reviews (withdrawn/desk-rejected submissions
+        are skipped), so `--limit 100` yields 100 usable papers.
+        """
+        venue_id = f'ICLR.cc/{year}/Conference'
+        logger.info(f"Fetching submission list for {venue_id}")
+        submissions = self.client.get_all_notes(invitation=f'{venue_id}/-/Submission')
+        submissions.sort(key=lambda n: n.number or 0)
+        logger.info(f"Found {len(submissions)} submissions")
+
+        all_rows = []
+        papers_kept = 0
+        for submission in tqdm(submissions, desc=f"Processing {year} submissions"):
+            if limit is not None and papers_kept >= limit:
+                break
+            venueid = str(self._val(submission.content, 'venueid', ''))
+            if 'Withdrawn' in venueid or 'Desk_Rejected' in venueid:
+                continue
+            try:
+                forum_notes = self.client.get_notes(forum=submission.id)
+                rows = self.extract_reviews_and_rebuttals(submission, forum_notes)
+                if len(rows) < min_reviews:
+                    continue
+                all_rows.extend(rows)
+                papers_kept += 1
+                time.sleep(0.1)
+            except Exception as e:
+                logger.warning(f"Error processing submission {submission.id}: {e}")
+                continue
+
+        df = pd.DataFrame(all_rows)
+        logger.info(f"Extracted {len(df)} reviews across {papers_kept} papers for {year}")
+        if len(df):
+            logger.info(f"Reviews with rebuttals: {(df['rebuttal'] != '').sum()}")
+
+        if output_path and len(df):
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            import csv
+            df.to_csv(output_path, index=False, quoting=csv.QUOTE_ALL)
+            logger.info(f"Saved to {output_path}")
+        return df
+
+    def validate_dataframe(self, df: pd.DataFrame, year: int):
+        ICLRDataFetcher.validate_dataframe(self, df, year)
+
+
+# ICLR moved to OpenReview API v2 starting with the 2024 conference.
+FIRST_V2_YEAR = 2024
+
+
 def main():
     """Fetch ICLR data with rebuttals."""
     import argparse
@@ -342,8 +526,8 @@ def main():
     output_dir = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Initialize fetcher
-    fetcher = ICLRDataFetcher()
+    # Initialize fetchers lazily — v1 for pre-2024 years, v2 from 2024 on
+    fetcher_v1, fetcher_v2 = None, None
 
     # Fetch each year
     for year in years_to_fetch:
@@ -354,6 +538,14 @@ def main():
         output_path = output_dir / f'all_reviews_{year}.csv'
 
         try:
+            if year >= FIRST_V2_YEAR:
+                if fetcher_v2 is None:
+                    fetcher_v2 = ICLRDataFetcherV2()
+                fetcher = fetcher_v2
+            else:
+                if fetcher_v1 is None:
+                    fetcher_v1 = ICLRDataFetcher()
+                fetcher = fetcher_v1
             df = fetcher.fetch_year(year, output_path=output_path, limit=args.limit)
             fetcher.validate_dataframe(df, year)
 
