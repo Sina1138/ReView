@@ -398,3 +398,6 @@ data/DISAPERE_test.py
 validation/quick_check.py
 .codex
 study/ReView-Evaluation-Design (7).pdf
+
+# Timestamped backup files (e.g. study CSV backups)
+*.bak-*
