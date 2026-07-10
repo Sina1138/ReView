@@ -502,6 +502,39 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 }
             });
         }, 300);
+
+        // Pin the topic/polarity legend to the top once scrolled past it.
+        // CSS position:sticky does not stick through Gradio's scroll-container
+        // ancestors, so we toggle position:fixed via JS instead, using a
+        // zero-height sentinel inserted just before each legend host as a
+        // stable in-flow reference point (immune to the legend leaving flow).
+        function setupLegendPin() {
+            document.querySelectorAll('.sticky-legend-host').forEach(function(el) {
+                var p = el.previousElementSibling;
+                if (p && p.classList.contains('legend-sentinel')) return;
+                var s = document.createElement('div');
+                s.className = 'legend-sentinel';
+                el.parentNode.insertBefore(s, el);
+            });
+        }
+        function updateLegendPin() {
+            document.querySelectorAll('.sticky-legend-host').forEach(function(el) {
+                var s = el.previousElementSibling;
+                if (!s || !s.classList.contains('legend-sentinel')) return;
+                var pinned = el.classList.contains('legend-pinned');
+                if (el.offsetParent === null && !pinned) return;
+                var pin = s.getBoundingClientRect().top <= 0;
+                if (pin && !pinned) {
+                    s.style.height = el.offsetHeight + 'px';
+                    el.classList.add('legend-pinned');
+                } else if (!pin && pinned) {
+                    s.style.height = '0px';
+                    el.classList.remove('legend-pinned');
+                }
+            });
+        }
+        document.addEventListener('scroll', updateLegendPin, true);
+        setInterval(function() { setupLegendPin(); updateLegendPin(); }, 300);
 """
 
     if study_mode:
@@ -859,7 +892,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 most_common_sentences = gr.HTML(visible=False, value="", label="Most Common Opinions", padding=False)
                 most_unique_sentences = gr.HTML(visible=False, value="", label="Most Divergent Opinions", padding=False)
 
-            topic_text_box = gr.HTML(visible=False, value="", container=False, padding=False)
+            topic_text_box = gr.HTML(
+                visible=False, value="", container=False, padding=False,
+                elem_classes=["sticky-legend-host"],
+            )
             prep_reviews = []
             prep_agreements = []
             prep_rebuttals = []
@@ -1081,24 +1117,21 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         # Processing-backend toggle: public demo only. Hidden + locked to
                         # Local in study mode (experimental control) and in the no-highlight
                         # condition. RSA always runs locally regardless of this choice.
-                        with gr.Row():
-                            openreview_link_input = gr.Textbox(
-                                label="OpenReview Forum Link",
-                                placeholder="https://openreview.net/forum?id=...",
-                                interactive=True,
-                                scale=1,
-                            )
+                        with gr.Row(elem_classes=["backend-url-row"]):
+                            with gr.Column(scale=1):
+                                openreview_link_input = gr.Textbox(
+                                    label="OpenReview Forum Link",
+                                    placeholder="https://openreview.net/forum?id=...",
+                                    interactive=True,
+                                )
                             with gr.Column(scale=1):
                                 if highlights and not study_mode:
                                     backend_radio_link = gr.Radio(
                                         choices=["Local (private)", "Gemini (cloud)"],
-                                        value="Local (private)",
+                                        value="Gemini (cloud)",
                                         label="Processing backend:",
                                         interactive=True,
-                                    )
-                                    gr.Markdown(
-                                        "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
-                                        elem_classes=["backend-footnote"],
+                                        elem_classes=["backend-radio-box"],
                                     )
                                 else:
                                     backend_radio_link = gr.Radio(
@@ -1107,6 +1140,11 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                         visible=False,
                                         interactive=False,
                                     )
+                        if highlights and not study_mode:
+                            gr.Markdown(
+                                "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
+                                elem_classes=["backend-footnote"],
+                            )
                         fetch_reviews_button = gr.Button("Fetch & Process", variant="primary", interactive=True)
                         openreview_title = gr.State("")
                         openreview_rebuttal = gr.State("")
@@ -1127,7 +1165,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         if highlights and not study_mode:
                             backend_radio_paste = gr.Radio(
                                 choices=["Local (private)", "Gemini (cloud)"],
-                                value="Local (private)",
+                                value="Gemini (cloud)",
                                 label="Processing backend:",
                                 interactive=True,
                             )
@@ -1164,7 +1202,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         polarity_progress_html = gr.HTML("", visible=False, elem_classes=["progress-compact"])
                         agreement_progress_html = gr.HTML("", visible=False, elem_classes=["progress-compact"])
 
-                    interactive_legend_html = gr.HTML("", visible=False)
+                    interactive_legend_html = gr.HTML("", visible=False, elem_classes=["sticky-legend-host"])
 
                     with gr.Row():
                         most_divergent = gr.HTML(visible=False, value="", label="Most Divergent Opinions")
@@ -1179,7 +1217,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     )
                     polarity_progress_html = gr.HTML("", visible=False)
                     agreement_progress_html = gr.HTML("", visible=False)
-                    interactive_legend_html = gr.HTML("", visible=False)
+                    interactive_legend_html = gr.HTML("", visible=False, elem_classes=["sticky-legend-host"])
                     most_divergent = gr.HTML(visible=False, value="")
                     most_common = gr.HTML(visible=False, value="")
 
@@ -1350,6 +1388,45 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     bg_thread.start()
                     print(f"[TIMING] Background polarity+topic thread started (page transitioning...)")
 
+                    # Early-start RSA + claim-matching *concurrently* with polarity/topic
+                    # (rather than after them). Agreement then isn't gated behind the
+                    # classification phase — the results just render as each finishes.
+                    _rsa_prog = {"done": 0, "total": 1, "result": None, "error": None, "start_time": None}
+
+                    def _rsa_progress_callback(done, total):
+                        if _rsa_prog["start_time"] is None:
+                            _rsa_prog["start_time"] = _time.time()
+                        _rsa_prog["done"] = done
+                        _rsa_prog["total"] = total
+
+                    def _run_rsa():
+                        try:
+                            _rsa_prog["result"] = processor.predict_rsa_full(
+                                *active_texts, progress_callback=_rsa_progress_callback
+                            )
+                        except Exception as e:
+                            _rsa_prog["error"] = e
+
+                    rsa_thread = threading.Thread(target=_run_rsa, daemon=True)
+                    rsa_thread.start()
+
+                    _claims = {"groups": None, "error": None}
+                    claims_thread = None
+                    if backend_key == "gemini":
+                        def _run_claims():
+                            try:
+                                from interface.claim_matcher import gemini_available, match_claims_gemini
+                                if not gemini_available():
+                                    raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
+                                filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+                                _claims["groups"] = match_claims_gemini(filtered)
+                            except Exception as e:
+                                _claims["error"] = e
+
+                        claims_thread = threading.Thread(target=_run_claims, daemon=True)
+                        claims_thread.start()
+                    print(f"[TIMING] Background RSA + claim-matching threads started (concurrent with classification)")
+
                     thread_key = str(uuid.uuid4())
                     _thread_states[thread_key] = {
                         "thread": bg_thread,
@@ -1357,6 +1434,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         "sentence_lists": sentence_lists,
                         "active_texts": active_texts,
                         "all_sentences": all_sentences,
+                        "rsa_thread": rsa_thread,
+                        "rsa_prog": _rsa_prog,
+                        "claims_thread": claims_thread,
+                        "claims": _claims,
                     }
 
                     return (
@@ -1452,12 +1533,24 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 backend_key = _backend_key(backend)
 
                 _bg_state = _thread_states.pop(thread_state, None) if isinstance(thread_state, str) else None
+                # Handles for RSA + claim-matching that _show_raw_and_switch started
+                # early (concurrent with polarity/topic). Carried into rsa_state so
+                # compute_rsa_in_background picks up the already-running work instead of
+                # starting it fresh. Absent on the cold-start fallback path (else branch).
+                _early_rsa = None
                 if _bg_state and _bg_state.get("thread"):
                     bg_thread = _bg_state["thread"]
                     _result = _bg_state["result"]
                     sentence_lists = _bg_state["sentence_lists"]
                     active_texts = _bg_state["active_texts"]
                     all_sentences = _bg_state["all_sentences"]
+                    if _bg_state.get("rsa_thread") is not None:
+                        _early_rsa = {
+                            "rsa_thread": _bg_state.get("rsa_thread"),
+                            "rsa_prog": _bg_state.get("rsa_prog"),
+                            "claims_thread": _bg_state.get("claims_thread"),
+                            "claims": _bg_state.get("claims"),
+                        }
 
                     progress(0.30, desc="Predicting polarity and topics...")
                     bg_thread.join()
@@ -1542,6 +1635,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     "rebuttal_str": rebuttal_str or "",
                     "backend": backend_key,
                 }
+                if _early_rsa is not None:
+                    rsa_state["_early"] = _early_rsa
 
                 return (
                     *none_out,
@@ -1568,40 +1663,52 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 sentence_lists = rsa_state_val["sentence_lists"]
                 active_texts = rsa_state_val["active_texts"]
 
-                _prog = {"done": 0, "total": 1, "result": None, "error": None, "start_time": None}
+                _early = rsa_state_val.get("_early")
+                if _early and _early.get("rsa_thread") is not None:
+                    # RSA + claim-matching were started early (concurrent with
+                    # classification) by _show_raw_and_switch. Pick up the running
+                    # threads instead of launching new ones — they may already be done,
+                    # in which case the streaming loop below exits immediately.
+                    t = _early["rsa_thread"]
+                    _prog = _early["rsa_prog"]
+                    claims_thread = _early.get("claims_thread")
+                    _claims = _early.get("claims") or {"groups": None, "error": None}
+                else:
+                    # Cold-start fallback (thread state lost): launch RSA + claims here.
+                    _prog = {"done": 0, "total": 1, "result": None, "error": None, "start_time": None}
 
-                def _progress_callback(done, total):
-                    if _prog["start_time"] is None:
-                        _prog["start_time"] = time.time()
-                    _prog["done"] = done
-                    _prog["total"] = total
+                    def _progress_callback(done, total):
+                        if _prog["start_time"] is None:
+                            _prog["start_time"] = time.time()
+                        _prog["done"] = done
+                        _prog["total"] = total
 
-                def _run():
-                    try:
-                        _prog["result"] = processor.predict_rsa_full(*active_texts, progress_callback=_progress_callback)
-                    except Exception as e:
-                        _prog["error"] = e
-
-                t = threading.Thread(target=_run, daemon=True)
-                t.start()
-
-                # Claim matching (Gemini backend only) runs concurrently with RSA —
-                # one API call per paper, typically done long before RSA finishes.
-                _claims = {"groups": None, "error": None}
-                claims_thread = None
-                if rsa_state_val.get("backend") == "gemini":
-                    def _run_claims():
+                    def _run():
                         try:
-                            from interface.claim_matcher import gemini_available, match_claims_gemini
-                            if not gemini_available():
-                                raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
-                            filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
-                            _claims["groups"] = match_claims_gemini(filtered)
+                            _prog["result"] = processor.predict_rsa_full(*active_texts, progress_callback=_progress_callback)
                         except Exception as e:
-                            _claims["error"] = e
+                            _prog["error"] = e
 
-                    claims_thread = threading.Thread(target=_run_claims, daemon=True)
-                    claims_thread.start()
+                    t = threading.Thread(target=_run, daemon=True)
+                    t.start()
+
+                    # Claim matching (Gemini backend only) runs concurrently with RSA —
+                    # one API call per paper, typically done long before RSA finishes.
+                    _claims = {"groups": None, "error": None}
+                    claims_thread = None
+                    if rsa_state_val.get("backend") == "gemini":
+                        def _run_claims():
+                            try:
+                                from interface.claim_matcher import gemini_available, match_claims_gemini
+                                if not gemini_available():
+                                    raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
+                                filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+                                _claims["groups"] = match_claims_gemini(filtered)
+                            except Exception as e:
+                                _claims["error"] = e
+
+                        claims_thread = threading.Thread(target=_run_claims, daemon=True)
+                        claims_thread.start()
 
                 _no_op_8 = [gr.update()] * (MAX_INTERACTIVE_REVIEWS + 2)
                 while t.is_alive():
