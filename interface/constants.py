@@ -381,9 +381,42 @@ html, body, .gradio-container, main, .contain { scroll-behavior: smooth !importa
     padding: 0 !important;
 }
 body:has(.review-bottom-nav) { padding-bottom: 46px; }
+/* Legend pin (JS-toggled — CSS position:sticky does not stick through Gradio's
+   scroll-container ancestors, see app_js legend-pin handler). */
+.sticky-legend-host.legend-pinned {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 9000 !important;
+    background: rgba(255, 255, 255, 0.96) !important;
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid #e5e7eb !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08) !important;
+    padding: 4px 12px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+}
+.legend-sentinel { height: 0; margin: 0; padding: 0; }
 
-/* Footnote under the processing-backend radio — sits outside the component's box */
-.backend-footnote { margin-top: -6px !important; }
+/* URL + processing-backend row: stretch both boxes to the same height.
+   Each column wraps a .form -> .block; the .block carries the visible border.
+   Grow the form to fill the (row-stretched) column, then the block to fill
+   the form, so both bordered boxes end up identical height. */
+.backend-url-row { align-items: stretch !important; }
+.backend-url-row .form { flex: 1 1 auto !important; }
+.backend-url-row .block { height: 100% !important; box-sizing: border-box !important; }
+.backend-radio-box {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
+}
+
+/* Footnote under the processing-backend radio — reads as a caption attached to
+   the boxes above. The parent column adds a 16px flex gap between sections; pull
+   up ~8px so the footnote sits tighter than that rhythm (net gap ~8px, no overlap
+   since the boxes end well above). */
+.backend-footnote { width: 100% !important; margin-top: -2px !important; }
 .backend-footnote p {
     margin: 0 !important;
     padding: 0 4px;

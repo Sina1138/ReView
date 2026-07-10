@@ -243,6 +243,16 @@ def render_review_html(
 
     parts = ['<div style="line-height:1.8;font-size:0.95em;margin-top:6px;">']
 
+    # Reused verbatim from render_claim_agreement_html's .rsa-sentence/.rsa-tooltip
+    # hover mechanism so topic-highlighted sentences get the same on-hover label.
+    hover_js = (
+        "var t=this.querySelector('.rsa-tooltip');var r=this.getBoundingClientRect();"
+        "t.style.display='block';"
+        "t.style.left=Math.min(r.left,window.innerWidth-330)+'px';"
+        "t.style.top=(r.top-t.offsetHeight-6)+'px';"
+    )
+    leave_js = "this.querySelector('.rsa-tooltip').style.display='none';"
+
     for i, (sent, metadata) in enumerate(review_items):
         if i > 0 and should_break_before(sent):
             parts.append('<br>')
@@ -282,8 +292,9 @@ def render_review_html(
 
         if label_text:
             parts.append(
-                f'<span id="{sent_id}" style="{style}"{log_attrs} title="{_html.escape(label_text)}">'
-                f'{escaped} </span>'
+                f'<span id="{sent_id}" class="rsa-sentence" style="{style}"{log_attrs} '
+                f'onmouseenter="{hover_js}" onmouseleave="{leave_js}">'
+                f'{escaped} <span class="rsa-tooltip">{_html.escape(label_text)}</span></span>'
             )
         else:
             parts.append(f'<span id="{sent_id}" style="{style}"{log_attrs}>{escaped} </span>')
