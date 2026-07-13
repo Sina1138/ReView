@@ -243,9 +243,10 @@ class InteractiveReviewProcessor:
         # Tokenize all reviews
         all_sentence_lists = [[s for s in glimpse_tokenizer(t) if s.strip()] for t in texts]
 
-        # Get unique sentences, filtering out noise (headers, citations, short fragments, etc.)
-        unique_sentences = list(set(s for lst in all_sentence_lists for s in lst))
-        sentences = filter_and_clean_sentences(unique_sentences)
+        # Filter noise per review IN DOCUMENT ORDER (the references-section
+        # truncation inside the filter assumes it), then dedup order-preservingly.
+        filtered_lists = [filter_and_clean_sentences(lst) for lst in all_sentence_lists]
+        sentences = list(dict.fromkeys(s for fl in filtered_lists for s in fl))
 
         if not sentences:
             return {}
@@ -290,8 +291,10 @@ class InteractiveReviewProcessor:
         self.ensure_device()
 
         all_sentence_lists = [[s for s in glimpse_tokenizer(t) if s.strip()] for t in texts]
-        unique_sentences = list(set(s for lst in all_sentence_lists for s in lst))
-        sentences = filter_and_clean_sentences(unique_sentences)
+        # Same ordered-filter pattern as predict_consensuality (references
+        # truncation in the filter must never see the shuffled pool).
+        filtered_lists = [filter_and_clean_sentences(lst) for lst in all_sentence_lists]
+        sentences = list(dict.fromkeys(s for fl in filtered_lists for s in fl))
 
         if not sentences:
             return {}
@@ -535,6 +538,9 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
         'Referer': 'https://openreview.net/',
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     }
+    # Mutable box so _make_clients (a generator) can report the auth failure
+    # reason back to the caller for a more accurate final error message.
+    _auth_error = [None]
 
     def _make_clients():
         """Yield (label, client) pairs to try, with browser headers injected.
@@ -546,7 +552,10 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
         """
         try:
             from dotenv import load_dotenv
-            load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+            # override=True: a stale credential already exported in the shell
+            # must not shadow a corrected value in .env (matches
+            # fetch_iclr_data.py's load_dotenv call).
+            load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
         except ImportError:
             pass
         username = (os.environ.get('OPENREVIEW_USERNAME') or '').strip()
@@ -561,6 +570,7 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
             except Exception as e:
                 print(f"[FETCH] v2 authenticated client init failed "
                       f"({type(e).__name__}: {e}); falling back to guest")
+                _auth_error[0] = str(e)
         # Clear env vars for the guest attempts so openreview.Client doesn't
         # auto-read them and re-try the same (possibly bad) credentials.
         _saved = {k: os.environ.pop(k) for k in ('OPENREVIEW_USERNAME', 'OPENREVIEW_PASSWORD') if k in os.environ}
@@ -587,6 +597,15 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
             break
 
     if result is None:
+        if _auth_error[0]:
+            raise ValueError(
+                f"Could not fetch reviews for '{forum_id}'. "
+                f"OpenReview rejected the configured credentials "
+                f"(OPENREVIEW_USERNAME/OPENREVIEW_PASSWORD): {_auth_error[0]} "
+                f"Check your .env values, and make sure no stale OPENREVIEW_* "
+                f"variables are already exported in the shell (those take "
+                f"precedence)."
+            )
         raise ValueError(
             f"Could not fetch reviews for '{forum_id}'. "
             f"This paper's reviews may require an OpenReview account. "
