@@ -13,6 +13,7 @@ MODE_NONE = "No Highlighting"
 MODE_POLARITY = "Polarity"
 MODE_TOPIC = "Topic"
 MODE_AGREEMENT = "Agreement"
+MODE_RESPONSES = "Responses"  # concern <-> rebuttal-response matching (added dynamically)
 DISPLAY_MODES = [MODE_NONE, MODE_POLARITY, MODE_TOPIC, MODE_AGREEMENT]
 
 # ---------------------------------------------------------------------------
@@ -40,6 +41,16 @@ CLAIM_SHARED_OPACITY_MAX = 0.36
 # the count-based opacity, so shared claims stay visible). Uses the same
 # INFORMATIVENESS_MULTIPLIER/K threshold as the legacy agreement renderer.
 CLAIM_GENERIC_DIM = 0.6
+
+# ---------------------------------------------------------------------------
+# Responses view (concern <-> author-response matching; see rebuttal_matcher.py)
+# ---------------------------------------------------------------------------
+CONCERN_ADDRESSED_RGB = (99, 102, 241)     # indigo — concern the rebuttal answers
+CONCERN_ADDRESSED_OPACITY = 0.22
+CONCERN_UNADDRESSED_RGB = (239, 68, 68)    # muted red — concern never answered
+CONCERN_UNADDRESSED_OPACITY = 0.13         # dotted underline (via .concern-unaddressed) carries the warning
+RESPONSE_SPAN_RGB = (99, 102, 241)         # rebuttal side — a sentence that answers a concern
+RESPONSE_SPAN_OPACITY = 0.14
 
 # ---------------------------------------------------------------------------
 # Layout limits
@@ -204,6 +215,10 @@ CUSTOM_CSS = """
     box-shadow: 0 2px 8px rgba(0,0,0,0.25);
 }
 
+/* Responses view: cross-highlight a concern and its response on hover of either */
+.concern-hover { outline: 2px solid #4f46e5; border-radius: 3px; }
+.concern-unaddressed { border-bottom: 2px dotted #dc2626; }
+
 /* Collapsible author response toggle */
 details summary::-webkit-details-marker { display: none; }
 details[open] summary span:first-child { display: inline-block; transform: rotate(90deg); }
@@ -311,6 +326,7 @@ html, body, .gradio-container, main, .contain { scroll-behavior: smooth !importa
     background: #ffffff;
     box-sizing: border-box;
     margin: 0;
+    overflow: hidden;
 }
 .prep-paper-abstract summary {
     cursor: pointer;
@@ -320,13 +336,18 @@ html, body, .gradio-container, main, .contain { scroll-behavior: smooth !importa
     color: #1f2937;
     user-select: none;
     list-style-position: inside;
+    background: #f9fafb;
+}
+/* Divider only while expanded, so a collapsed box has no dangling line
+   (matches the review-card headers). */
+.prep-paper-abstract[open] summary {
+    border-bottom: 1px solid #e5e7eb;
 }
 .prep-paper-abstract summary:hover {
-    background: #f9fafb;
-    border-radius: 8px;
+    background: #f3f4f6;
 }
 .prep-paper-abstract-body {
-    padding: 0 18px 14px 18px;
+    padding: 14px 18px;
     color: #374151;
     line-height: 1.55;
     font-size: 0.95em;
