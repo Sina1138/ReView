@@ -88,8 +88,22 @@ def _load_year_papers(year: int, limit_papers=None):
     return result
 
 
+def _rebuttal_json(rebuttals) -> str:
+    """Per-review rebuttal strings -> the submission-level JSON the Responses view uses.
+
+    The fetched CSV stores one rebuttal per review row, aligned to review order,
+    so review i's rebuttal is a response to review i+1 (`reply_to`). Empty
+    rebuttals are dropped; no rebuttals at all -> "" (no matching, no mode).
+    """
+    items = [
+        {"text": r, "reply_to": i + 1}
+        for i, r in enumerate(rebuttals) if r and r.strip()
+    ]
+    return json.dumps(items) if items else ""
+
+
 def _score_year(processor, year: int, papers, classifier_backend: str,
-                claim_matching: str, force: bool = False):
+                claim_matching: str, rebuttal_matching: str = "on", force: bool = False):
     """Score all papers of one year, checkpointing each to WORK_DIR."""
     from paper_scorer import score_paper
 
@@ -106,17 +120,20 @@ def _score_year(processor, year: int, papers, classifier_backend: str,
             continue
 
         label = f"{year} [{idx}/{len(papers)}] {_paper_key(forum_url)}"
+        rebuttal_json = _rebuttal_json(paper["rebuttals"])
         per_review, metadata_scores = score_paper(
             processor, label, paper["texts"],
             rebuttals=paper["rebuttals"],
             classifier_backend=classifier_backend,
             claim_matching=claim_matching,
+            rebuttal_json=rebuttal_json,
+            rebuttal_matching=rebuttal_matching,
         )
         paper_meta = {
-            "rebuttal": "",
+            "rebuttal": rebuttal_json,
             "paper_title": paper["title"],
             "abstract": paper["abstract"],
-            "has_rebuttal": any(r.strip() for r in paper["rebuttals"]),
+            "has_rebuttal": bool(rebuttal_json),
             "iclr_year": year,
             **metadata_scores,
         }
@@ -149,6 +166,14 @@ def main():
         default=os.environ.get("STUDY_CLAIM_MATCHING", "on"),
         help="Precompute cross-reviewer claim groups via Gemini. Default: on.",
     )
+    parser.add_argument(
+        "--rebuttal-matching",
+        choices=["on", "off"],
+        default=os.environ.get("STUDY_REBUTTAL_MATCHING", "on"),
+        help="Precompute concern<->author-response links via Gemini (Responses view) "
+             "for papers that have rebuttals. Default: on. No effect on papers "
+             "without a rebuttal.",
+    )
     args = parser.parse_args()
 
     year_papers = {y: _load_year_papers(y, args.limit_papers) for y in sorted(args.years)}
@@ -160,7 +185,7 @@ def main():
     from interface.interactive_processor import InteractiveReviewProcessor
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Loading models on {device} ... (classifiers: {args.classifier_backend}, "
-          f"claim matching: {args.claim_matching})")
+          f"claim matching: {args.claim_matching}, rebuttal matching: {args.rebuttal_matching})")
     processor = InteractiveReviewProcessor(device=device)
     processor.ensure_device()
 
@@ -168,6 +193,7 @@ def main():
     for year, papers in year_papers.items():
         scored_dict, metadata = _score_year(
             processor, year, papers, args.classifier_backend, args.claim_matching,
+            rebuttal_matching=args.rebuttal_matching,
             force=args.force,
         )
         rows.append({"year": year, "scored_dict": scored_dict, "metadata": metadata})

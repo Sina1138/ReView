@@ -352,6 +352,7 @@ html, body, .gradio-container, main, .contain { scroll-behavior: smooth !importa
     line-height: 1.55;
     font-size: 0.95em;
     white-space: pre-line;
+    background: #f9fafb;
 }
 .ac-guide-link {
     display: inline-flex;

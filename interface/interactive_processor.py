@@ -352,7 +352,7 @@ class InteractiveReviewProcessor:
         }
 
 
-def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, str]:
+def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, str, str]:
     """
     Fetch reviews from an OpenReview link.
 
@@ -360,7 +360,8 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
         link: OpenReview forum link (e.g., https://openreview.net/forum?id=XXX)
 
     Returns:
-        Tuple of (list of review texts, paper title, rebuttal JSON, AC guide URL)
+        Tuple of (list of review texts, paper title, rebuttal JSON, AC guide URL,
+        paper abstract). The abstract is "" when the venue doesn't expose one.
 
     Raises:
         ValueError: If link is invalid or no OpenReview access
@@ -418,7 +419,7 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
         return ""
 
     def _fetch_with_client(client, forum_id):
-        """Fetch and parse notes using a client. Returns (reviews, title, rebuttal_json, ac_guide_url)."""
+        """Fetch and parse notes. Returns (reviews, title, rebuttal_json, ac_guide_url, abstract)."""
         try:
             # v2 clients have get_all_notes; v1 has get_notes
             if hasattr(client, 'get_all_notes'):
@@ -438,16 +439,21 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
         if ac_guide_url:
             print(f"[FETCH]   ICLR AC guide inferred: {ac_guide_url}")
 
-        # Extract title: prefer the root note (id == forum, the actual
+        # Extract title + abstract: prefer the root note (id == forum, the actual
         # submission). Invitation-pattern matching alone is unsafe on v2:
         # every reply lives under a ".../SubmissionNNNN/-/..." path, so e.g.
         # the Decision note ("Paper Decision") can match first.
         title = ""
+        abstract = ""
         for note in forum_notes:
             note_id = getattr(note, 'id', None)
             note_forum = getattr(note, 'forum', None)
             if note_id and note_forum and note_id == note_forum:
-                t = _get_field(getattr(note, 'content', {}), 'title')
+                content = getattr(note, 'content', {})
+                t = _get_field(content, 'title')
+                abstract = _get_field(content, 'abstract') or ""
+                if abstract:
+                    print(f"[FETCH]   Abstract (root note): {len(abstract)} chars")
                 if t:
                     title = t
                     print(f"[FETCH]   Title (root note): {title[:80]}")
@@ -460,9 +466,12 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
                 all_invitations.extend(invitations)
                 inv_lower = [inv.lower() for inv in invitations]
                 if any(p.lower() in inv for inv in inv_lower for p in submission_patterns):
-                    t = _get_field(getattr(note, 'content', {}), 'title')
+                    content = getattr(note, 'content', {})
+                    t = _get_field(content, 'title')
                     if t:
                         title = t
+                        if not abstract:
+                            abstract = _get_field(content, 'abstract') or ""
                         print(f"[FETCH]   Title: {title[:80]}")
                         break
             if not title:
@@ -531,7 +540,7 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
 
         rebuttal_text = json.dumps(rebuttals_structured) if rebuttals_structured else ""
         print(f"[FETCH]   {len(rebuttals_structured)} rebuttal(s) found")
-        return reviews, title, rebuttal_text, ac_guide_url
+        return reviews, title, rebuttal_text, ac_guide_url, abstract
 
     _browser_headers = {
         'Origin': 'https://openreview.net',
@@ -545,10 +554,12 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
     def _make_clients():
         """Yield (label, client) pairs to try, with browser headers injected.
 
-        Authenticated v2 is tried first when credentials are available: some
-        hosts (e.g. the Mila cluster) are bot-challenged by OpenReview for
-        anonymous API access, and login bypasses the challenge. Guest clients
-        remain as fallback so a bad password never breaks fetching outright.
+        Authenticated clients are tried first when credentials are available:
+        some hosts (e.g. the Mila cluster) are bot-challenged by OpenReview
+        for anonymous API access, and login bypasses the challenge. v2 covers
+        modern venues (ICLR 2024+); v1 covers older papers, which were never
+        migrated to v2 and return 0 notes there. Guest clients remain as
+        fallback so a bad password never breaks fetching outright.
         """
         try:
             from dotenv import load_dotenv
@@ -569,6 +580,16 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
                 yield "v2 authenticated", client
             except Exception as e:
                 print(f"[FETCH] v2 authenticated client init failed "
+                      f"({type(e).__name__}: {e}); falling back to guest")
+                _auth_error[0] = str(e)
+            try:
+                client = openreview.Client(
+                    baseurl='https://api.openreview.net',
+                    username=username, password=password)
+                client.headers.update(_browser_headers)
+                yield "v1 authenticated", client
+            except Exception as e:
+                print(f"[FETCH] v1 authenticated client init failed "
                       f"({type(e).__name__}: {e}); falling back to guest")
                 _auth_error[0] = str(e)
         # Clear env vars for the guest attempts so openreview.Client doesn't
@@ -612,6 +633,6 @@ def fetch_reviews_from_openreview_link(link: str) -> Tuple[List[str], str, str, 
             f"Set OPENREVIEW_USERNAME and OPENREVIEW_PASSWORD in your environment and restart the app."
         )
 
-    reviews, title, rebuttal_text, ac_guide_url = result
+    reviews, title, rebuttal_text, ac_guide_url, abstract = result
     print(f"[FETCH] SUCCESS: {len(reviews)} reviews, title: {title[:50]}")
-    return reviews, title, rebuttal_text, ac_guide_url
+    return reviews, title, rebuttal_text, ac_guide_url, abstract

@@ -338,6 +338,17 @@ def _render_preprocessed_summary(current_id: str, paper_title: str, current_inde
     )
 
 
+def _review_html(**kwargs):
+    """Full-bleed HTML host for review / abstract / rebuttal cards.
+
+    container=False + padding=False removes Gradio's block wrapper padding,
+    which otherwise insets the card ~10px and makes review boxes narrower than
+    the Abstract. Routing every card host through here keeps all boxes on the
+    exact same left/right edges in both tabs.
+    """
+    return gr.HTML(container=False, padding=False, **kwargs)
+
+
 def _render_paper_abstract(abstract: str) -> str:
     """Render the collapsible paper abstract shown above the reviews.
 
@@ -393,7 +404,7 @@ def fetch_openreview_reviews(link: str):
 
     try:
         from interface.interactive_processor import fetch_reviews_from_openreview_link
-        reviews, title, rebuttal, ac_guide_url = fetch_reviews_from_openreview_link(link)
+        reviews, title, rebuttal, ac_guide_url, abstract = fetch_reviews_from_openreview_link(link)
         print(f"[DEMO] Got {len(reviews)} reviews from fetch function")
 
         while len(reviews) < MAX_INTERACTIVE_REVIEWS:
@@ -402,7 +413,7 @@ def fetch_openreview_reviews(link: str):
 
         num_reviews = len([r for r in reviews if r.strip()])
         status = render_status(f"Fetched {num_reviews} reviews for: {title}", "success")
-        return (*reviews, title, rebuttal, ac_guide_url, status)
+        return (*reviews, title, rebuttal, ac_guide_url, abstract, status)
 
     except gr.Error:
         raise
@@ -977,7 +988,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         )
 
             # Paper abstract: full width, above the reviews (as on OpenReview).
-            prep_abstract = gr.HTML(value=init_display[2], container=False, padding=False)
+            prep_abstract = _review_html(value=init_display[2])
 
             with gr.Row(visible=False) as prep_opinions_row:
                 most_common_sentences = gr.HTML(visible=False, value="", label="Most Common Opinions", padding=False)
@@ -993,11 +1004,9 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
             for _i in range(MAX_PREPROCESSED_REVIEWS):
                 gr.HTML(value=f'<div id="pre-review-anchor-{_i+1}"></div>', elem_classes=["review-anchor"])
                 prep_reviews.append(gr.HighlightedText(show_legend=False, label=f"📝 Review {_i+1}", visible=number_of_displayed_reviews >= _i+1, key=f"initial_review{_i+1}"))
-                # padding=False: align the review cards with the abstract /
-                # paper-summary blocks (default gr.HTML padding insets them).
-                prep_agreements.append(gr.HTML(visible=False, value="", padding=False))
-                prep_rebuttals.append(gr.HTML(visible=False, value="", padding=False))
-            prep_general_rebuttal = gr.HTML(visible=False, value="", padding=False)
+                prep_agreements.append(_review_html(visible=False, value=""))
+                prep_rebuttals.append(_review_html(visible=False, value=""))
+            prep_general_rebuttal = _review_html(visible=False, value="")
             prep_toggle_bar = gr.HTML(
                 visible=False,
                 value="",
@@ -1240,6 +1249,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         openreview_title = gr.State("")
                         openreview_rebuttal = gr.State("")
                         openreview_ac_guide_url = gr.State("")
+                        openreview_abstract = gr.State("")
 
                     with gr.Tab("Paste Reviews Manually"):
                         review1_textbox = gr.Textbox(lines=5, value=EXAMPLES[0], label="📝 Review 1", interactive=True)
@@ -1315,6 +1325,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 # Fallback notice banner shown when Gemini is selected but unavailable (demo only).
                 gemini_notice_html = gr.HTML("", visible=False, elem_classes=["gemini-notice"])
 
+                # Paper abstract, above the reviews (parity with the pre-processed tab).
+                # Only the OpenReview fetch supplies one; the paste path has no source.
+                interactive_abstract = _review_html(visible=False, value="")
+
                 none_texts = []
                 agreement_texts = []
                 responses_texts = []
@@ -1323,14 +1337,14 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 rebuttal_for_reviews = []
                 for _i in range(MAX_INTERACTIVE_REVIEWS):
                     gr.HTML(value=f'<div id="int-review-anchor-{_i+1}"></div>', elem_classes=["review-anchor"])
-                    none_texts.append(gr.HTML(visible=(_i == 0), value="", elem_id=f"int-review-{_i+1}"))
-                    agreement_texts.append(gr.HTML(visible=False, value=""))
-                    responses_texts.append(gr.HTML(visible=False, value=""))
-                    polarity_texts.append(gr.HTML(visible=False, value=""))
-                    topic_texts.append(gr.HTML(visible=False, value=""))
-                    rebuttal_for_reviews.append(gr.HTML(visible=False, value=""))
+                    none_texts.append(_review_html(visible=(_i == 0), value="", elem_id=f"int-review-{_i+1}"))
+                    agreement_texts.append(_review_html(visible=False, value=""))
+                    responses_texts.append(_review_html(visible=False, value=""))
+                    polarity_texts.append(_review_html(visible=False, value=""))
+                    topic_texts.append(_review_html(visible=False, value=""))
+                    rebuttal_for_reviews.append(_review_html(visible=False, value=""))
 
-                interactive_rebuttal_display = gr.HTML(visible=False, value="")
+                interactive_rebuttal_display = _review_html(visible=False, value="")
                 interactive_rebuttal_toggle = gr.HTML(
                     visible=False,
                     value="",
@@ -1344,6 +1358,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
             interactive_rebuttal_state = gr.State("")
             processing_thread_state = gr.State(None)
             no_ac_guide_state = gr.State("")
+            no_abstract_state = gr.State("")  # paste path has no abstract source
 
             _interactive_inputs_base = [review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox, focus_radio, interactive_rebuttal_state, processing_thread_state]
             _interactive_inputs_link = [*_interactive_inputs_base, backend_radio_link]
@@ -1368,7 +1383,6 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 *agreement_texts,
                 most_common, most_divergent,
                 agreement_progress_html,
-                focus_radio,
                 *responses_texts,
                 interactive_rebuttal_display,
             ]
@@ -1382,6 +1396,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 interactive_rebuttal_display, interactive_review_count,
                 interactive_rebuttal_state, interactive_legend_html,
                 processing_thread_state,
+                interactive_abstract,
             ]
 
             _toggle_outputs = [
@@ -1407,7 +1422,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
             # --- Show raw reviews and switch to results ---
 
             if highlights:
-                def _show_raw_and_switch(r1, r2, r3, r4, r5, r6, rebuttal, title="", ac_guide_url="", backend="Local (private)"):
+                def _show_raw_and_switch(r1, r2, r3, r4, r5, r6, rebuttal, title="", ac_guide_url="", abstract="", backend="Local (private)"):
                     """Immediately switch to results with raw tokenized reviews.
                     Kicks off polarity+topic in background thread."""
                     import time as _time
@@ -1442,6 +1457,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
 
                     title_text = title.strip() if title and title.strip() else ""
                     ac_guide_html = _render_ac_guide_link(ac_guide_url)
+                    abstract_html = _render_paper_abstract(abstract or "")
 
                     logger.log("view_results", tab="int", source="system",
                                paper_id=title_text,
@@ -1574,11 +1590,12 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         rebuttal or "",
                         gr.update(visible=False, value=""),
                         thread_key,
+                        gr.update(visible=bool(abstract_html), value=abstract_html),  # interactive_abstract
                     )
 
             else:
                 # No Highlighting: simpler version — no background ML thread
-                def _show_raw_and_switch(r1, r2, r3, r4, r5, r6, rebuttal, title="", ac_guide_url=""):
+                def _show_raw_and_switch(r1, r2, r3, r4, r5, r6, rebuttal, title="", ac_guide_url="", abstract=""):
                     """Show raw tokenized reviews. No ML processing."""
                     from dependencies.Glimpse_tokenizer import glimpse_tokenizer
                     texts = [r1, r2, r3, r4, r5, r6]
@@ -1610,6 +1627,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
 
                     title_text = title.strip() if title and title.strip() else ""
                     ac_guide_html = _render_ac_guide_link(ac_guide_url)
+                    abstract_html = _render_paper_abstract(abstract or "")
 
                     logger.log("view_results", tab="int", source="system",
                                paper_id=title_text,
@@ -1634,6 +1652,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         rebuttal or "",
                         gr.update(visible=False, value=""),
                         None,  # processing_thread_state — no thread
+                        gr.update(visible=bool(abstract_html), value=abstract_html),  # interactive_abstract
                     )
 
             # --- Fast processing (full condition only) ---
@@ -1776,11 +1795,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 _resp_hidden = [gr.update(visible=False, value="")] * MAX_INTERACTIVE_REVIEWS
                 _resp_noop = [gr.update()] * MAX_INTERACTIVE_REVIEWS
                 _has_responses = bool(rsa_state_val.get("_has_responses")) if rsa_state_val else False
-                _final_choices = (["No Highlighting", "Polarity", "Topic", "Agreement"]
-                                  + (["Responses"] if _has_responses else []))
                 _empty = tuple([gr.update(visible=False, value="")] * (MAX_INTERACTIVE_REVIEWS + 2)
-                               + [gr.update(visible=False, value=""),
-                                  gr.update(choices=_final_choices, interactive=True)]
+                               + [gr.update(visible=False, value="")]
                                + _resp_hidden
                                + [gr.update()])
 
@@ -1870,7 +1886,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         elapsed = time.time() - t0
                         rate = elapsed / done
                         eta_sec = rate * (total - done)
-                    yield (*_no_op_8, gr.update(visible=True, value=render_agreement_progress(pct, done, total, eta_sec, elapsed, rate)), gr.update(), *_resp_noop, gr.update())
+                    yield (*_no_op_8, gr.update(visible=True, value=render_agreement_progress(pct, done, total, eta_sec, elapsed, rate)), *_resp_noop, gr.update())
                     time.sleep(0.4)
 
                 t.join()
@@ -1878,11 +1894,11 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 if _prog["error"]:
                     print(f"[RSA ERROR] {type(_prog['error']).__name__}: {_prog['error']}")
                     error_msg = f"❌ Agreement computation failed: {str(_prog['error'])[:100]}"
+                    rsa_state_val["_rsa_error"] = True
                     yield (
                         *[gr.update(visible=False, value="")] * MAX_INTERACTIVE_REVIEWS,
                         error_msg, "",
                         gr.update(visible=False, value=""),
-                        gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement"], interactive=True),
                         *_resp_hidden,
                         gr.update(),
                     )
@@ -1998,7 +2014,6 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     *agree_out,
                     most_common_text, "",
                     gr.update(visible=False, value=""),
-                    gr.update(choices=_final_choices, interactive=True),
                     *responses_out,
                     rebuttal_display_update,
                 )
@@ -2037,6 +2052,12 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     choices.append("Responses ⏳")
                 return gr.update(visible=False, value=""), gr.update(choices=choices, interactive=True)
 
+            def _update_radio_after_rsa(rsa_state_val):
+                choices = ["No Highlighting", "Polarity", "Topic", "Agreement"]
+                if rsa_state_val and rsa_state_val.get("_has_responses") and not rsa_state_val.get("_rsa_error"):
+                    choices.append("Responses")
+                return gr.update(choices=choices, interactive=True)
+
             # ================================================================
             # CALLBACK CHAINS
             # ================================================================
@@ -2062,7 +2083,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     fn=_fetch_with_logging,
                     inputs=[openreview_link_input],
                     outputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                             openreview_title, openreview_rebuttal, openreview_ac_guide_url, status_html]
+                             openreview_title, openreview_rebuttal, openreview_ac_guide_url, openreview_abstract, status_html]
                 ).success(
                     fn=lambda r4, r5, r6: (
                         gr.update(visible=bool(r4.strip())),
@@ -2074,7 +2095,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 ).success(
                     fn=_show_raw_and_switch,
                     inputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                            openreview_rebuttal, openreview_title, openreview_ac_guide_url, backend_radio_link],
+                            openreview_rebuttal, openreview_title, openreview_ac_guide_url, openreview_abstract, backend_radio_link],
                     outputs=_show_raw_outputs
                 ).success(
                     fn=process_interactive_reviews_fast,
@@ -2096,6 +2117,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     fn=compute_rsa_in_background,
                     inputs=[rsa_computation_state, focus_radio],
                     outputs=_rsa_outputs
+                ).success(
+                    fn=_update_radio_after_rsa,
+                    inputs=[rsa_computation_state],
+                    outputs=[focus_radio]
                 )
 
                 # --- Full condition: submit chain ---
@@ -2110,7 +2135,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 ).success(
                     fn=_show_raw_and_switch,
                     inputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                            paste_rebuttal, no_title_state, no_ac_guide_state, backend_radio_paste],
+                            paste_rebuttal, no_title_state, no_ac_guide_state, no_abstract_state, backend_radio_paste],
                     outputs=_show_raw_outputs
                 ).success(
                     fn=process_interactive_reviews_fast,
@@ -2132,6 +2157,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     fn=compute_rsa_in_background,
                     inputs=[rsa_computation_state, focus_radio],
                     outputs=_rsa_outputs
+                ).success(
+                    fn=_update_radio_after_rsa,
+                    inputs=[rsa_computation_state],
+                    outputs=[focus_radio]
                 )
 
                 # --- Focus radio change (full only) ---
@@ -2156,7 +2185,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     fn=_fetch_with_logging,
                     inputs=[openreview_link_input],
                     outputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                             openreview_title, openreview_rebuttal, openreview_ac_guide_url, status_html]
+                             openreview_title, openreview_rebuttal, openreview_ac_guide_url, openreview_abstract, status_html]
                 ).success(
                     fn=lambda r4, r5, r6: (
                         gr.update(visible=bool(r4.strip())),
@@ -2168,7 +2197,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 ).success(
                     fn=_show_raw_and_switch,
                     inputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                            openreview_rebuttal, openreview_title, openreview_ac_guide_url],
+                            openreview_rebuttal, openreview_title, openreview_ac_guide_url, openreview_abstract],
                     outputs=_show_raw_outputs
                 ).success(
                     fn=lambda: gr.update(interactive=True),
@@ -2188,7 +2217,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 ).success(
                     fn=_show_raw_and_switch,
                     inputs=[review1_textbox, review2_textbox, review3_textbox, review4_textbox, review5_textbox, review6_textbox,
-                            paste_rebuttal, no_title_state, no_ac_guide_state],
+                            paste_rebuttal, no_title_state, no_ac_guide_state, no_abstract_state],
                     outputs=_show_raw_outputs
                 ).success(
                     fn=lambda: gr.update(interactive=True),
