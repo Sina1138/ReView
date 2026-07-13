@@ -28,6 +28,12 @@ from interface.constants import (
     CLAIM_SHARED_OPACITY_PER_REVIEWER,
     CLAIM_SHARED_OPACITY_MAX,
     CLAIM_GENERIC_DIM,
+    CONCERN_ADDRESSED_RGB,
+    CONCERN_ADDRESSED_OPACITY,
+    CONCERN_UNADDRESSED_RGB,
+    CONCERN_UNADDRESSED_OPACITY,
+    RESPONSE_SPAN_RGB,
+    RESPONSE_SPAN_OPACITY,
     POLARITY_COLORS,
     TOPIC_HTML_COLORS,
     TOGGLE_BTN_STYLE,
@@ -896,6 +902,111 @@ def render_claim_agreement_html(
     return content
 
 
+def render_concern_review_html(
+    sentences: List[str],
+    concern_map: Dict[str, Dict],
+    label: str = "Responses",
+    wrap: bool = False,
+) -> str:
+    """Review-side renderer for the Responses view (concern <-> rebuttal matching).
+
+    `concern_map` is the per-sentence review map from
+    rebuttal_matcher.concern_link_maps:
+        {sentence: {"concern": str, "link_id": "cl3", "addressed": bool,
+                    "responses": [str, ...]}}
+    Indigo = a concern the rebuttal answers (tooltip quotes the author response);
+    muted red + dotted underline = a concern the rebuttal never addresses. Each
+    highlighted concern carries ``data-link-ids="cl3"`` so hovering it lights up
+    the matching response span(s) in the Author Response card (and vice versa) —
+    the cross-highlight JS lives in app_builder's ``app_js``.
+    """
+    if not sentences:
+        return ""
+
+    ar, ag, ab = CONCERN_ADDRESSED_RGB
+    ur, ug, ub = CONCERN_UNADDRESSED_RGB
+    legend_html = (
+        '<div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;'
+        'font-size:0.75em;color:#6b7280;flex-wrap:wrap;">'
+        f'<span><span style="background:rgba({ar},{ag},{ab},{CONCERN_ADDRESSED_OPACITY});'
+        'padding:1px 8px;border-radius:3px;">&nbsp;</span> Addressed — the authors respond</span>'
+        f'<span><span style="background:rgba({ur},{ug},{ub},{CONCERN_UNADDRESSED_OPACITY});'
+        'border-bottom:2px dotted #dc2626;padding:1px 8px;border-radius:3px;">&nbsp;</span> '
+        'Unaddressed — the rebuttal never answers this</span>'
+        '<span style="color:#9ca3af;">hover a highlight to see the matching response</span>'
+        '</div>'
+    )
+
+    hover_js = (
+        "var t=this.querySelector('.rsa-tooltip');var r=this.getBoundingClientRect();"
+        "t.style.display='block';"
+        "t.style.left=Math.min(r.left,window.innerWidth-330)+'px';"
+        "t.style.top=(r.top-t.offsetHeight-6)+'px';"
+    )
+    leave_js = "this.querySelector('.rsa-tooltip').style.display='none';"
+
+    parts = [legend_html, '<div style="line-height:1.8;font-size:0.95em;margin-top:6px;">']
+    for idx, sent in enumerate(sentences):
+        if idx > 0 and should_break_before(sent):
+            parts.append('<br>')
+
+        sent_id = make_sentence_id(sent)
+        header_style = "font-weight:600;color:#92400e;" if is_review_header(sent) else ""
+        entry = concern_map.get(sent)
+
+        if not entry:
+            parts.append(f'<span id="{sent_id}" style="{header_style}">{_html.escape(sent)} </span>')
+            continue
+
+        addressed = entry.get("addressed")
+        r, g, b = (CONCERN_ADDRESSED_RGB if addressed else CONCERN_UNADDRESSED_RGB)
+        opacity = CONCERN_ADDRESSED_OPACITY if addressed else CONCERN_UNADDRESSED_OPACITY
+        extra_class = "" if addressed else " concern-unaddressed"
+
+        tooltip = [
+            f'<div style="font-weight:600;margin-bottom:4px;color:#f9fafb;">'
+            f'{_html.escape(entry.get("concern", ""))}</div>'
+        ]
+        if addressed:
+            tooltip.append('<div style="color:#9ca3af;font-size:0.9em;">Author responds:</div>')
+            for quote in entry.get("responses", [])[:2]:
+                if len(quote) > 150:
+                    quote = quote[:147] + "..."
+                tooltip.append(
+                    f'<div style="margin-top:3px;color:#e5e7eb;">'
+                    f'&ldquo;{_html.escape(quote)}&rdquo;</div>'
+                )
+        else:
+            tooltip.append(
+                '<div style="color:#fca5a5;font-size:0.9em;margin-top:2px;">'
+                'Not addressed in the rebuttal</div>'
+            )
+
+        payload = json.dumps(
+            {"mode": "responses", "sent": sent_id,
+             "label": "addressed" if addressed else "unaddressed"}
+        )
+        parts.append(
+            f'<span id="{sent_id}" class="rsa-sentence{extra_class}" '
+            f'data-link-ids="{entry.get("link_id", "")}" '
+            f'style="background:rgba({r},{g},{b},{opacity});{header_style}" '
+            f'data-log-event="highlight_click" '
+            f'data-log-payload="{_html.escape(payload, quote=True)}" '
+            f'onmouseenter="{hover_js}" onmouseleave="{leave_js}">'
+            f'{_html.escape(sent)} '
+            f'<span class="rsa-tooltip">{"".join(tooltip)}</span>'
+            f'</span>'
+        )
+
+    parts.append("</div>")
+    content = "".join(parts)
+    if wrap:
+        return wrap_review_card(label, content, collapsible=True)
+    elif label:
+        return wrap_review_card(label, content, collapsible=False)
+    return content
+
+
 def build_review_card(
     label: str,
     *,
@@ -907,16 +1018,21 @@ def build_review_card(
     speaker: dict = None,
     num_reviews: int = 0,
     agreement: Dict = None,
+    concern_map: Dict = None,
     divergent_html: str = "",
     rebuttal_html: str = "",
     collapsible: bool = True,
 ) -> str:
     """Unified review card builder — single entry point for both tabs.
 
-    When `agreement` (claim-matching per-sentence map) is provided, the
-    evidence-based renderer is used; otherwise the legacy RSA renderer.
+    When `concern_map` (rebuttal-matching per-sentence map) is provided, the
+    Responses renderer is used; else when `agreement` (claim-matching per-sentence
+    map) is provided, the evidence-based renderer is used; otherwise the legacy
+    RSA renderer.
     """
-    if sentences is not None and agreement is not None:
+    if sentences is not None and concern_map is not None:
+        inner = render_concern_review_html(sentences, concern_map, label="")
+    elif sentences is not None and agreement is not None:
         inner = render_claim_agreement_html(
             sentences, agreement, label="",
             speaker=speaker, num_reviews=num_reviews,
@@ -1108,5 +1224,171 @@ def format_general_rebuttals(rebuttal: str) -> str:
         f'<span style="{TITLE_STYLE}">General Author Response</span></summary>'
         f'<div style="padding:14px 16px;background:white;">'
         f'<div style="white-space:pre-wrap;color:#1f2937;font-size:0.9em;line-height:1.6;">{text}</div>'
+        f'</div></details>'
+    )
+
+
+# ===== Rebuttal formatting — Responses view (highlighted spans) =====
+
+def _render_rebuttal_span(sent: str, rebuttal_map: Dict[str, Dict], hover_js: str, leave_js: str) -> str:
+    """Render one rebuttal sentence: a highlighted span if it answers a concern,
+    else plain escaped text. Highlighted spans carry ``data-link-ids`` (space
+    separated — a response may answer several concerns) so the cross-highlight JS
+    can light up the matching review concern(s) on hover.
+    """
+    entry = rebuttal_map.get(sent)
+    if not entry:
+        return f'{_html.escape(sent)} '
+
+    sent_id = make_sentence_id(sent)
+    r, g, b = RESPONSE_SPAN_RGB
+    tooltip = ['<div style="font-weight:600;margin-bottom:4px;color:#f9fafb;">Answers:</div>']
+    for c in entry.get("concerns", []):
+        tooltip.append(
+            f'<div style="margin-top:3px;color:#e5e7eb;">'
+            f'<b style="color:#f9fafb;">{_html.escape(c.get("reviewer", "?"))}:</b> '
+            f'{_html.escape(c.get("concern", ""))}</div>'
+        )
+    link_ids = " ".join(entry.get("link_ids", []))
+    payload = json.dumps({"mode": "responses", "sent": sent_id, "label": "response"})
+    return (
+        f'<span id="{sent_id}" class="rsa-sentence" '
+        f'data-link-ids="{link_ids}" '
+        f'style="background:rgba({r},{g},{b},{RESPONSE_SPAN_OPACITY});" '
+        f'data-log-event="highlight_click" '
+        f'data-log-payload="{_html.escape(payload, quote=True)}" '
+        f'onmouseenter="{hover_js}" onmouseleave="{leave_js}">'
+        f'{_html.escape(sent)} '
+        f'<span class="rsa-tooltip">{"".join(tooltip)}</span>'
+        f'</span>'
+    )
+
+
+def _rebuttal_body_html(text: str, rebuttal_map: Dict[str, Dict]) -> str:
+    """Tokenize one response block's text and render it as highlighted spans.
+
+    Uses the SAME tokenizer that produced ``rebuttal_map``'s keys so sentence
+    text matches. Quote lines ('> ...') and sentence breaks get a line break so
+    the block stays readable without the original ``white-space:pre-wrap``.
+    """
+    from interface.rebuttal_matcher import tokenize_rebuttal
+
+    hover_js = (
+        "var t=this.querySelector('.rsa-tooltip');var r=this.getBoundingClientRect();"
+        "t.style.display='block';"
+        "t.style.left=Math.min(r.left,window.innerWidth-330)+'px';"
+        "t.style.top=(r.top-t.offsetHeight-6)+'px';"
+    )
+    leave_js = "this.querySelector('.rsa-tooltip').style.display='none';"
+
+    records = tokenize_rebuttal(text)
+    parts = []
+    for idx, rec in enumerate(records):
+        sent = rec["sentence"]
+        if idx > 0 and (rec["is_quote"] or should_break_before(sent)):
+            parts.append('<br>')
+        parts.append(_render_rebuttal_span(sent, rebuttal_map, hover_js, leave_js))
+    return "".join(parts)
+
+
+def format_rebuttal_for_review_highlighted(rebuttal: str, review_num: int, rebuttal_map: Dict[str, Dict]) -> str:
+    """Like `format_rebuttal_for_review`, but the body highlights response spans
+    that answer a reviewer concern. Falls back to the plain formatter when there
+    is no `rebuttal_map` (Local backend, matcher failure, or no links)."""
+    if not rebuttal_map:
+        return format_rebuttal_for_review(rebuttal, review_num)
+    if not rebuttal or not rebuttal.strip():
+        return ""
+
+    items = _parse_rebuttal_json(rebuttal)
+    if items is not None:
+        relevant = [item for item in items if item.get("reply_to") == review_num]
+        blocks = []
+        for item in relevant:
+            text = item.get("text", "").strip()
+            if not text:
+                continue
+            body = _rebuttal_body_html(text, rebuttal_map)
+            blocks.append(
+                f'<div style="padding:10px 14px;">'
+                f'<div style="color:#1f2937;font-size:0.85em;line-height:1.7;">{body}</div>'
+                f'</div>'
+            )
+        if not blocks:
+            return ""
+        return (
+            f'<details style="{REBUTTAL_PER_REVIEW_STYLE}">'
+            f'<summary style="padding:10px 14px;cursor:pointer;font-size:0.75em;color:#92400e;'
+            f'font-weight:600;list-style:none;display:flex;align-items:center;gap:6px;">'
+            f'<span style="transition:transform 0.2s;">▶</span> Author Response</summary>'
+            + "".join(blocks)
+            + "</details>"
+        )
+
+    # Plain text - show under first review only
+    if review_num == 1:
+        body = _rebuttal_body_html(rebuttal.strip(), rebuttal_map)
+        return (
+            f'<details style="{REBUTTAL_PER_REVIEW_STYLE}">'
+            f'<summary style="padding:10px 14px;cursor:pointer;font-size:0.75em;color:#92400e;'
+            f'font-weight:600;list-style:none;display:flex;align-items:center;gap:6px;">'
+            f'<span style="transition:transform 0.2s;">▶</span> Author Response</summary>'
+            f'<div style="padding:10px 14px;">'
+            f'<div style="color:#1f2937;font-size:0.85em;line-height:1.7;">{body}</div>'
+            f'</div></details>'
+        )
+    return ""
+
+
+def format_general_rebuttals_highlighted(rebuttal: str, rebuttal_map: Dict[str, Dict]) -> str:
+    """Like `format_general_rebuttals`, but highlights response spans that answer
+    a concern. Falls back to the plain formatter when there is no `rebuttal_map`."""
+    if not rebuttal_map:
+        return format_general_rebuttals(rebuttal)
+    if not rebuttal or not rebuttal.strip():
+        return ""
+
+    HEADER_STYLE = "background:#fffbeb;padding:10px 16px;border-bottom:1px solid #fde68a;display:flex;align-items:center;gap:8px;"
+    TITLE_STYLE = "font-weight:600;color:#92400e;"
+
+    items = _parse_rebuttal_json(rebuttal)
+    if items is not None:
+        general = [item for item in items if item.get("reply_to") is None]
+        blocks = []
+        for i, item in enumerate(general):
+            text = item.get("text", "").strip()
+            if not text:
+                continue
+            bg = "white" if i % 2 == 0 else "#fafafa"
+            sep = "border-top:1px solid #fde68a;" if i > 0 else ""
+            body = _rebuttal_body_html(text, rebuttal_map)
+            blocks.append(
+                f'<div style="padding:14px 16px;background:{bg};{sep}">'
+                f'<div style="color:#1f2937;font-size:0.9em;line-height:1.7;">{body}</div>'
+                f'</div>'
+            )
+        if not blocks:
+            return ""
+        count_label = f"{len(blocks)} general response{'s' if len(blocks) > 1 else ''}"
+        return (
+            f'<details style="{REBUTTAL_GENERAL_STYLE}">'
+            f'<summary style="{HEADER_STYLE}cursor:pointer;list-style:none;">'
+            f'<span style="font-size:1.1em;">💬</span>'
+            f'<span style="{TITLE_STYLE}">General Author Response</span>'
+            f'<span style="margin-left:auto;font-size:0.8em;color:#78716c;">{count_label}</span>'
+            f'</summary>'
+            + "".join(blocks) +
+            '</details>'
+        )
+
+    # Plain text - treat as general response
+    body = _rebuttal_body_html(rebuttal.strip(), rebuttal_map)
+    return (
+        f'<details style="{REBUTTAL_GENERAL_STYLE}">'
+        f'<summary style="{HEADER_STYLE}cursor:pointer;list-style:none;">'
+        f'<span style="font-size:1.1em;">💬</span>'
+        f'<span style="{TITLE_STYLE}">General Author Response</span></summary>'
+        f'<div style="padding:14px 16px;background:white;">'
+        f'<div style="color:#1f2937;font-size:0.9em;line-height:1.7;">{body}</div>'
         f'</div></details>'
     )

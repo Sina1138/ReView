@@ -19,9 +19,13 @@ Input layout (one directory per task):
             review_1.txt     frozen review texts, one file per review,
             review_2.txt     in reviewer order (R1, R2, ...)
             ...
+            rebuttal.json    OPTIONAL author responses for the Responses view:
+                             [{"text": str, "reply_to": <review# or null>}, ...]
 
-Rebuttals are intentionally NOT included: the study shows the review state
-that matches the frozen reviewer-aspect reference.
+Rebuttals are omitted by default (the frozen study tasks show the review state
+that matches the reviewer-aspect reference). When a task provides rebuttal.json,
+concern<->response links are precomputed and the "Responses" mode lights up for
+that paper.
 
 Usage:
     python pipeline/preprocess_study_papers.py                # all tasks
@@ -60,7 +64,7 @@ def _discover_tasks(selected=None):
 
 
 def _read_task_inputs(task_dir: Path):
-    """Read meta.json + ordered review texts for one task."""
+    """Read meta.json + ordered review texts (+ optional rebuttal.json) for one task."""
     meta = json.loads((task_dir / "meta.json").read_text(encoding="utf-8"))
     for key in ("forum_url", "paper_title", "iclr_year"):
         if key not in meta:
@@ -76,12 +80,21 @@ def _read_task_inputs(task_dir: Path):
             texts.append(t)
     if len(texts) < 2:
         raise ValueError(f"{task_dir}: need >= 2 non-empty review_*.txt files, found {len(texts)}")
-    return meta, texts
+
+    # Optional rebuttal.json → JSON string for concern<->response matching.
+    rebuttal_json = ""
+    reb_path = task_dir / "rebuttal.json"
+    if reb_path.exists():
+        items = json.loads(reb_path.read_text(encoding="utf-8"))
+        rebuttal_json = json.dumps(items)
+    return meta, texts, rebuttal_json
 
 
 def _score_task(processor, task_label: str, meta: dict, texts: list,
+                rebuttal_json: str = "",
                 classifier_backend: str = "local",
-                claim_matching: str = "on") -> dict:
+                claim_matching: str = "on",
+                rebuttal_matching: str = "on") -> dict:
     """Score one submission. Returns a row dict for the output CSV.
 
     Scoring lives in pipeline/paper_scorer.py (shared with the demo build,
@@ -89,10 +102,12 @@ def _score_task(processor, task_label: str, meta: dict, texts: list,
       scored_dict[forum_url] = [per review: {"sentences": {sent: {consensuality,
           polarity (0/1/2), topic}}, "rebuttal": ""}]
       metadata[forum_url] = {rebuttal, paper_title, abstract, has_rebuttal,
-          iclr_year, rsa: {listener, speaker}, claim_groups: [...]}
+          iclr_year, rsa: {listener, speaker}, claim_groups: [...],
+          concern_links: [...]}
 
-    Rebuttals stay empty: the study shows the review state that matches the
-    frozen reviewer-aspect reference.
+    Rebuttals are empty unless the task supplies rebuttal.json, in which case the
+    submission-level rebuttal JSON is stored in metadata["rebuttal"] and the
+    concern<->response links drive the Responses view.
     """
     from paper_scorer import score_paper
 
@@ -101,6 +116,8 @@ def _score_task(processor, task_label: str, meta: dict, texts: list,
         processor, task_label, texts,
         classifier_backend=classifier_backend,
         claim_matching=claim_matching,
+        rebuttal_json=rebuttal_json,
+        rebuttal_matching=rebuttal_matching,
     )
 
     return {
@@ -108,10 +125,10 @@ def _score_task(processor, task_label: str, meta: dict, texts: list,
         "scored_dict": {forum_url: per_review},
         "metadata": {
             forum_url: {
-                "rebuttal": "",
+                "rebuttal": rebuttal_json or "",
                 "paper_title": meta["paper_title"],
                 "abstract": str(meta.get("abstract", "")).strip(),
-                "has_rebuttal": False,
+                "has_rebuttal": bool((rebuttal_json or "").strip()),
                 "iclr_year": meta["iclr_year"],
                 **metadata_scores,
             }
@@ -141,6 +158,15 @@ def main():
              "validation/validate_claim_matching.py). 'off' leaves claim_groups empty "
              "and the study UI falls back to the legacy RSA agreement view.",
     )
+    parser.add_argument(
+        "--rebuttal-matching",
+        choices=["on", "off"],
+        default=os.environ.get("STUDY_REBUTTAL_MATCHING", "on"),
+        help="Precompute concern<->author-response links via Gemini (Responses view) "
+             "for tasks that provide rebuttal.json. Default: on (needs GEMINI_API_KEY; "
+             "gated by validation/validate_rebuttal_matching.py). 'off' leaves "
+             "concern_links empty. No effect on tasks without a rebuttal.json.",
+    )
     args = parser.parse_args()
 
     tasks = _discover_tasks(args.tasks)
@@ -165,10 +191,14 @@ def main():
     print(f"Classifier backend: {args.classifier_backend} (RSA always local)")
     rows = []
     for label, d in tasks:
-        meta, texts = _read_task_inputs(d)
-        rows.append(_score_task(processor, label, meta, texts, args.classifier_backend,
-                                claim_matching=args.claim_matching))
-        print(f"[STUDY] {label}: done ({len(texts)} reviews)")
+        meta, texts, rebuttal_json = _read_task_inputs(d)
+        rows.append(_score_task(processor, label, meta, texts,
+                                rebuttal_json=rebuttal_json,
+                                classifier_backend=args.classifier_backend,
+                                claim_matching=args.claim_matching,
+                                rebuttal_matching=args.rebuttal_matching))
+        reb_note = " +rebuttal" if rebuttal_json.strip() else ""
+        print(f"[STUDY] {label}: done ({len(texts)} reviews{reb_note})")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(OUT_CSV, index=False)

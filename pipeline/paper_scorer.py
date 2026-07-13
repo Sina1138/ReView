@@ -13,7 +13,7 @@ Both builds emit the same schema:
     per_review[i] = {"sentences": {sent: {consensuality, polarity (0/1/2),
                      topic}}, "rebuttal": str}
     metadata_scores = {"rsa": {"listener": ..., "speaker": ...},
-                       "claim_groups": [...]}
+                       "claim_groups": [...], "concern_links": [...]}
 
 Consensuality values are stored RAW (the pre-processed tab median/IQR
 normalizes at render time).
@@ -55,6 +55,8 @@ def score_paper(
     rebuttals: Optional[List[str]] = None,
     classifier_backend: str = "local",
     claim_matching: str = "on",
+    rebuttal_json: str = "",
+    rebuttal_matching: str = "on",
 ) -> Tuple[List[Dict], Dict]:
     """Score one submission's reviews. Returns (per_review, metadata_scores).
 
@@ -66,6 +68,11 @@ def score_paper(
         classifier_backend: "local" or "gemini" for polarity/topic.
         claim_matching: "on" precomputes Gemini claim groups (fail-loud);
             "off" leaves claim_groups empty.
+        rebuttal_json: submission-level rebuttal (JSON list of
+            {"text","reply_to"} items, or plain string) for concern<->response
+            matching. Empty => no matching.
+        rebuttal_matching: "on" precomputes Gemini concern links when a
+            rebuttal is present (fail-loud); "off" leaves concern_links empty.
     """
     from dependencies.Glimpse_tokenizer import glimpse_tokenizer
     from dependencies.sentence_filter import filter_and_clean_sentences
@@ -75,8 +82,21 @@ def score_paper(
         rebuttals = [""] * len(texts)
 
     sentence_lists = [[s for s in glimpse_tokenizer(t) if s.strip()] for t in texts]
-    unique_sentences = list(set(s for sl in sentence_lists for s in sl))
-    scored_sentences_pool = filter_and_clean_sentences(unique_sentences)
+    # Filter each review in document order, then dedup order-preservingly.
+    # filter_and_clean_sentences truncates at a detected references section,
+    # which assumes document order — feeding it the shuffled cross-review set
+    # nondeterministically truncated pools (to zero in the worst case).
+    filtered_lists = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+    scored_sentences_pool = list(dict.fromkeys(s for fl in filtered_lists for s in fl))
+
+    if len(scored_sentences_pool) < 2:
+        print(f"[SCORE] {label}: only {len(scored_sentences_pool)} scoreable sentences — "
+              "storing unscored text")
+        per_review = [
+            {"sentences": {s: {} for s in sents}, "rebuttal": rebuttal or ""}
+            for sents, rebuttal in zip(sentence_lists, rebuttals)
+        ]
+        return per_review, {"rsa": {"listener": {}, "speaker": {}}, "claim_groups": [], "concern_links": []}
 
     # --- Polarity + topic (local models or Gemini, per classifier_backend) ---
     polarity_emoji, topic_map = classify_pool(processor, scored_sentences_pool, classifier_backend)
@@ -124,11 +144,24 @@ def score_paper(
                 "claim matching requires google-genai + GEMINI_API_KEY "
                 "(pass claim_matching='off' for an RSA-only rebuild)"
             )
-        filtered_lists = [filter_and_clean_sentences(sl) for sl in sentence_lists]
         print(f"[SCORE] {label}: matching claims across {len(texts)} reviews via Gemini ...")
         claim_groups = match_claims_gemini(filtered_lists)
         n_disputed = sum(1 for g in claim_groups if g["stance"] == "contradict")
         print(f"[SCORE] {label}: {len(claim_groups)} claim groups ({n_disputed} disputed)")
+
+    # --- Concern <-> author-response matching (Gemini, fail-loud) ---
+    concern_links = []
+    if rebuttal_matching == "on" and (rebuttal_json or "").strip():
+        from interface.rebuttal_matcher import gemini_available as _rb_avail, match_rebuttal_gemini
+        if not _rb_avail():
+            raise RuntimeError(
+                "rebuttal matching requires google-genai + GEMINI_API_KEY "
+                "(pass rebuttal_matching='off' to skip)"
+            )
+        print(f"[SCORE] {label}: matching reviewer concerns to author responses via Gemini ...")
+        concern_links = match_rebuttal_gemini(filtered_lists, rebuttal_json)
+        n_unaddressed = sum(1 for c in concern_links if not c["response_members"])
+        print(f"[SCORE] {label}: {len(concern_links)} concerns ({n_unaddressed} unaddressed)")
 
     # --- Assemble per-review sentence dicts ---
     # Every tokenized sentence is included (text fidelity for readers);
@@ -150,5 +183,6 @@ def score_paper(
     metadata_scores = {
         "rsa": {"listener": listener, "speaker": speaker},
         "claim_groups": claim_groups,
+        "concern_links": concern_links,
     }
     return per_review, metadata_scores

@@ -44,6 +44,7 @@ from interface.constants import (
 from interface.renderers import (
     build_review_card, format_common_themes, format_divergent_cards,
     format_rebuttal_plain, format_rebuttal_for_review, format_general_rebuttals,
+    format_rebuttal_for_review_highlighted, format_general_rebuttals_highlighted,
     render_status, render_agreement_progress,
     review_toggle_html, rebuttal_toggle_html, jump_buttons_html,
     is_review_header,
@@ -214,6 +215,14 @@ _AGREEMENT_FALLBACK_NOTICE_HTML = (
     '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;'
     'padding:8px 12px;margin-bottom:8px;font-size:0.85em;color:#92400e;">'
     '⚠ Gemini was unavailable — Agreement fell back to the local RSA approximation.</div>'
+)
+# The Responses view needs the Gemini concern<->response matcher; when it fails
+# we show the reviews/rebuttal plain and say so.
+_RESPONSES_FALLBACK_NOTICE_HTML = (
+    '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;'
+    'padding:8px 12px;margin-bottom:8px;font-size:0.85em;color:#92400e;">'
+    '⚠ Gemini was unavailable — concern/response matching could not be computed; '
+    'showing the reviews and rebuttal without links.</div>'
 )
 
 
@@ -535,6 +544,30 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
         }
         document.addEventListener('scroll', updateLegendPin, true);
         setInterval(function() { setupLegendPin(); updateLegendPin(); }, 300);
+
+        // Responses view: cross-highlight a concern and its response(s).
+        // Delegated on document so it survives Gradio re-renders; matches by
+        // data-link-ids token (~=) so it works symmetrically across the review
+        // card and the Author Response <details>, and tolerates duplicate
+        // sentence ids across hidden mode components.
+        document.addEventListener('mouseover', function(e) {
+            var el = e.target.closest && e.target.closest('[data-link-ids]');
+            if (!el) return;
+            var ids = (el.getAttribute('data-link-ids') || '').split(' ');
+            ids.forEach(function(id) {
+                if (!id) return;
+                document.querySelectorAll('[data-link-ids~="' + id + '"]').forEach(function(n) {
+                    n.classList.add('concern-hover');
+                });
+            });
+        });
+        document.addEventListener('mouseout', function(e) {
+            if (e.target.closest && e.target.closest('[data-link-ids]')) {
+                document.querySelectorAll('.concern-hover').forEach(function(n) {
+                    n.classList.remove('concern-hover');
+                });
+            }
+        });
 """
 
     if study_mode:
@@ -639,6 +672,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 show_polarity = score_type == "Polarity"
                 show_consensuality = score_type == "Agreement"
                 show_topic = score_type == "Topic"
+                show_responses = score_type == "Responses"
 
                 if show_polarity:
                     color_map = {"➕": "#d4fcd6", "➖": "#fcd6d6"}
@@ -747,6 +781,27 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                             from interface.claim_matcher import sentence_agreement_map
                             prep_agreement = sentence_agreement_map(claim_groups)
 
+                # Responses view: precomputed concern<->response links (study CSV).
+                # Both maps key on sentence text; the submission-level rebuttal is the
+                # source the links were computed from, so highlight that (not the
+                # per-review plain strings used by the other modes).
+                prep_review_cmap = None
+                prep_rebuttal_cmap = None
+                prep_rebuttal_src = ""
+                prep_responses_notice = ""
+                if show_responses and isinstance(paper_meta, dict):
+                    prep_rebuttal_src = paper_meta.get("rebuttal", "") or ""
+                    concern_links = paper_meta.get("concern_links")
+                    if concern_links:
+                        from interface.rebuttal_matcher import concern_link_maps
+                        prep_review_cmap, prep_rebuttal_cmap = concern_link_maps(concern_links)
+                    else:
+                        prep_responses_notice = (
+                            '<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;'
+                            'padding:8px 12px;margin-bottom:8px;font-size:0.85em;color:#1e40af;">'
+                            'ℹ️ No linked author responses for this paper.</div>'
+                        )
+
                 agreement_updates = []
                 divergent_per_review = {}
                 if show_consensuality and prep_listener and prep_speaker and consensuality_dict:
@@ -781,6 +836,24 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                 divergent_html=divergent_per_review.get(i, ""),
                                 rebuttal_html=rebuttal_html,
                             )
+                        elif show_responses:
+                            reb_hl = format_rebuttal_for_review_highlighted(
+                                prep_rebuttal_src, i + 1, prep_rebuttal_cmap
+                            )
+                            if prep_review_cmap is not None:
+                                html_content = build_review_card(
+                                    review_label,
+                                    sentences=[s for s, _ in review_item],
+                                    concern_map=prep_review_cmap,
+                                    rebuttal_html=reb_hl or rebuttal_html,
+                                )
+                            else:  # no links for this paper — plain cards + info note
+                                html_content = build_review_card(
+                                    review_label, review_items=review_item, mode="plain",
+                                    rebuttal_html=reb_hl or rebuttal_html,
+                                )
+                            if i == 0 and prep_responses_notice:
+                                html_content = prep_responses_notice + html_content
                         else:
                             m = "polarity" if show_polarity else ("topic" if show_topic else "plain")
                             html_content = build_review_card(
@@ -804,6 +877,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         rebuttal_updates.append(gr.update(visible=False, value=""))
 
                 general_rebuttal_update = gr.update(visible=False, value="")
+                if show_responses and prep_rebuttal_cmap is not None:
+                    gen_hl = format_general_rebuttals_highlighted(prep_rebuttal_src, prep_rebuttal_cmap)
+                    if gen_hl:
+                        general_rebuttal_update = gr.update(visible=True, value=gen_hl)
 
                 if show_consensuality:
                     most_common_html = format_common_themes(
@@ -869,8 +946,22 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     year = gr.Dropdown(choices=years, label="Select Year", interactive=True,
                                        value=initial_year, visible=not study_mode)
                     if highlights:
+                        # "Responses" (concern<->rebuttal matching) is offered only
+                        # when the dataset carries precomputed concern_links, so it
+                        # never appears as an empty mode on rebuttal-less study data.
+                        _prep_modes = ["No Highlighting", "Polarity", "Topic", "Agreement"]
+                        _dataset_has_concern_links = False
+                        for _y in years:
+                            _meta = get_preprocessed_metadata(_y)
+                            if isinstance(_meta, dict) and any(
+                                isinstance(v, dict) and v.get("concern_links") for v in _meta.values()
+                            ):
+                                _dataset_has_concern_links = True
+                                break
+                        if _dataset_has_concern_links:
+                            _prep_modes.append("Responses")
                         score_type = gr.Radio(
-                            choices=["No Highlighting", "Polarity", "Topic", "Agreement"],
+                            choices=_prep_modes,
                             label="Display Mode:",
                             value="No Highlighting",
                             interactive=True
@@ -1226,20 +1317,17 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
 
                 none_texts = []
                 agreement_texts = []
+                responses_texts = []
                 polarity_texts = []
                 topic_texts = []
                 rebuttal_for_reviews = []
                 for _i in range(MAX_INTERACTIVE_REVIEWS):
                     gr.HTML(value=f'<div id="int-review-anchor-{_i+1}"></div>', elem_classes=["review-anchor"])
                     none_texts.append(gr.HTML(visible=(_i == 0), value="", elem_id=f"int-review-{_i+1}"))
-                    if highlights:
-                        agreement_texts.append(gr.HTML(visible=False, value=""))
-                        polarity_texts.append(gr.HTML(visible=False, value=""))
-                        topic_texts.append(gr.HTML(visible=False, value=""))
-                    else:
-                        agreement_texts.append(gr.HTML(visible=False, value=""))
-                        polarity_texts.append(gr.HTML(visible=False, value=""))
-                        topic_texts.append(gr.HTML(visible=False, value=""))
+                    agreement_texts.append(gr.HTML(visible=False, value=""))
+                    responses_texts.append(gr.HTML(visible=False, value=""))
+                    polarity_texts.append(gr.HTML(visible=False, value=""))
+                    topic_texts.append(gr.HTML(visible=False, value=""))
                     rebuttal_for_reviews.append(gr.HTML(visible=False, value=""))
 
                 interactive_rebuttal_display = gr.HTML(visible=False, value="")
@@ -1281,6 +1369,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 most_common, most_divergent,
                 agreement_progress_html,
                 focus_radio,
+                *responses_texts,
+                interactive_rebuttal_display,
             ]
 
             _show_raw_outputs = [
@@ -1299,6 +1389,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                 *polarity_texts,
                 *topic_texts,
                 *agreement_texts,
+                *responses_texts,
                 most_divergent, most_common,
                 interactive_legend_html,
             ]
@@ -1410,6 +1501,10 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     rsa_thread = threading.Thread(target=_run_rsa, daemon=True)
                     rsa_thread.start()
 
+                    # Per-reviewer noise-filtered sentence lists — shared input for
+                    # both the claim matcher and the concern<->response matcher.
+                    filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+
                     _claims = {"groups": None, "error": None}
                     claims_thread = None
                     if backend_key == "gemini":
@@ -1418,14 +1513,30 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                 from interface.claim_matcher import gemini_available, match_claims_gemini
                                 if not gemini_available():
                                     raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
-                                filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
                                 _claims["groups"] = match_claims_gemini(filtered)
                             except Exception as e:
                                 _claims["error"] = e
 
                         claims_thread = threading.Thread(target=_run_claims, daemon=True)
                         claims_thread.start()
-                    print(f"[TIMING] Background RSA + claim-matching threads started (concurrent with classification)")
+
+                    # Concern <-> response matching (Gemini only, and only when a
+                    # rebuttal exists) — runs concurrently at t=0 like claim matching.
+                    _concerns = {"links": None, "error": None}
+                    concerns_thread = None
+                    if backend_key == "gemini" and (rebuttal or "").strip():
+                        def _run_concerns():
+                            try:
+                                from interface.rebuttal_matcher import gemini_available as _rb_avail, match_rebuttal_gemini
+                                if not _rb_avail():
+                                    raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
+                                _concerns["links"] = match_rebuttal_gemini(filtered, rebuttal or "")
+                            except Exception as e:
+                                _concerns["error"] = e
+
+                        concerns_thread = threading.Thread(target=_run_concerns, daemon=True)
+                        concerns_thread.start()
+                    print(f"[TIMING] Background RSA + claim-matching + concern-matching threads started (concurrent with classification)")
 
                     thread_key = str(uuid.uuid4())
                     _thread_states[thread_key] = {
@@ -1438,6 +1549,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         "rsa_prog": _rsa_prog,
                         "claims_thread": claims_thread,
                         "claims": _claims,
+                        "concerns_thread": concerns_thread,
+                        "concerns": _concerns,
                     }
 
                     return (
@@ -1449,7 +1562,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         gr.update(visible=bool(ac_guide_html)),                # ac_guide_col
                         gr.update(value=ac_guide_html),                        # ac_guide_link
                         gr.update(visible=False),                              # view_results_btn
-                        gr.update(choices=["No Highlighting", "Polarity ⏳", "Topic ⏳", "Agreement ⏳"],
+                        gr.update(choices=(["No Highlighting", "Polarity ⏳", "Topic ⏳", "Agreement ⏳"]
+                                            + (["Responses ⏳"] if concerns_thread is not None else [])),
                                    value="No Highlighting", interactive=True), # focus_radio
                         gr.update(visible=True, value=POLARITY_PROGRESS_HTML), # polarity_progress_html
                         gr.update(visible=True, value=AGREEMENT_PROGRESS_HTML),# agreement_progress_html
@@ -1550,6 +1664,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                             "rsa_prog": _bg_state.get("rsa_prog"),
                             "claims_thread": _bg_state.get("claims_thread"),
                             "claims": _bg_state.get("claims"),
+                            "concerns_thread": _bg_state.get("concerns_thread"),
+                            "concerns": _bg_state.get("concerns"),
                         }
 
                     progress(0.30, desc="Predicting polarity and topics...")
@@ -1634,6 +1750,9 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     "topic_map": topic_map,
                     "rebuttal_str": rebuttal_str or "",
                     "backend": backend_key,
+                    # Whether a Responses mode is expected (rebuttal + Gemini). Drives
+                    # the radio choices before/while the concern matcher resolves.
+                    "_has_responses": bool((rebuttal_str or "").strip()) and backend_key == "gemini",
                 }
                 if _early_rsa is not None:
                     rsa_state["_early"] = _early_rsa
@@ -1651,9 +1770,19 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
 
             def compute_rsa_in_background(rsa_state_val, current_focus):
                 """Generator: streams progress while RSA runs, then yields final agreement HTML."""
+                # Trailing outputs added for the Responses view: 6 responses_texts
+                # slots + the general-rebuttal display. _resp_noop leaves them
+                # untouched during streaming; _resp_hidden clears them.
+                _resp_hidden = [gr.update(visible=False, value="")] * MAX_INTERACTIVE_REVIEWS
+                _resp_noop = [gr.update()] * MAX_INTERACTIVE_REVIEWS
+                _has_responses = bool(rsa_state_val.get("_has_responses")) if rsa_state_val else False
+                _final_choices = (["No Highlighting", "Polarity", "Topic", "Agreement"]
+                                  + (["Responses"] if _has_responses else []))
                 _empty = tuple([gr.update(visible=False, value="")] * (MAX_INTERACTIVE_REVIEWS + 2)
                                + [gr.update(visible=False, value=""),
-                                  gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement"], interactive=True)])
+                                  gr.update(choices=_final_choices, interactive=True)]
+                               + _resp_hidden
+                               + [gr.update()])
 
                 if not rsa_state_val or not rsa_state_val.get("sentence_lists"):
                     yield _empty
@@ -1673,6 +1802,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     _prog = _early["rsa_prog"]
                     claims_thread = _early.get("claims_thread")
                     _claims = _early.get("claims") or {"groups": None, "error": None}
+                    concerns_thread = _early.get("concerns_thread")
+                    _concerns = _early.get("concerns") or {"links": None, "error": None}
                 else:
                     # Cold-start fallback (thread state lost): launch RSA + claims here.
                     _prog = {"done": 0, "total": 1, "result": None, "error": None, "start_time": None}
@@ -1710,6 +1841,23 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         claims_thread = threading.Thread(target=_run_claims, daemon=True)
                         claims_thread.start()
 
+                    # Concern<->response matching (Gemini only, rebuttal required).
+                    _concerns = {"links": None, "error": None}
+                    concerns_thread = None
+                    if rsa_state_val.get("backend") == "gemini" and (rsa_state_val.get("rebuttal_str") or "").strip():
+                        def _run_concerns():
+                            try:
+                                from interface.rebuttal_matcher import gemini_available as _rb_avail, match_rebuttal_gemini
+                                if not _rb_avail():
+                                    raise RuntimeError("google-genai / GEMINI_API_KEY unavailable")
+                                filtered = [filter_and_clean_sentences(sl) for sl in sentence_lists]
+                                _concerns["links"] = match_rebuttal_gemini(filtered, rsa_state_val.get("rebuttal_str") or "")
+                            except Exception as e:
+                                _concerns["error"] = e
+
+                        concerns_thread = threading.Thread(target=_run_concerns, daemon=True)
+                        concerns_thread.start()
+
                 _no_op_8 = [gr.update()] * (MAX_INTERACTIVE_REVIEWS + 2)
                 while t.is_alive():
                     done, total = _prog["done"], _prog["total"]
@@ -1722,7 +1870,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         elapsed = time.time() - t0
                         rate = elapsed / done
                         eta_sec = rate * (total - done)
-                    yield (*_no_op_8, gr.update(visible=True, value=render_agreement_progress(pct, done, total, eta_sec, elapsed, rate)), gr.update())
+                    yield (*_no_op_8, gr.update(visible=True, value=render_agreement_progress(pct, done, total, eta_sec, elapsed, rate)), gr.update(), *_resp_noop, gr.update())
                     time.sleep(0.4)
 
                 t.join()
@@ -1735,6 +1883,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                         error_msg, "",
                         gr.update(visible=False, value=""),
                         gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement"], interactive=True),
+                        *_resp_hidden,
+                        gr.update(),
                     )
                     return
 
@@ -1755,6 +1905,18 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     else:
                         print(f"[CLAIMS] falling back to RSA agreement view: {_claims['error']}")
                         agreement_notice = _AGREEMENT_FALLBACK_NOTICE_HTML
+
+                # Resolve concern<->response matching for the Responses view.
+                review_cmap, rebuttal_cmap = None, None
+                responses_notice = ""
+                if concerns_thread is not None:
+                    concerns_thread.join(timeout=130)
+                    if _concerns.get("error") is None and _concerns.get("links") is not None:
+                        from interface.rebuttal_matcher import concern_link_maps
+                        review_cmap, rebuttal_cmap = concern_link_maps(_concerns["links"])
+                    else:
+                        print(f"[CONCERNS] falling back to plain rebuttal: {_concerns.get('error')}")
+                        responses_notice = _RESPONSES_FALLBACK_NOTICE_HTML
 
                 polarity_map = rsa_state_val.get("polarity_map", {})
                 topic_map = rsa_state_val.get("topic_map", {})
@@ -1795,11 +1957,50 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     else:
                         agree_out.append(gr.update(visible=False, value=""))
 
+                # Build the Responses-mode review cards (concern highlighting on the
+                # review side + highlighted per-review author responses).
+                show_responses = current_focus in ("Responses", "Responses (Processing)")
+                responses_out = []
+                if _has_responses:
+                    rebuttal_hl = [
+                        format_rebuttal_for_review_highlighted(rebuttal_str, i + 1, rebuttal_cmap)
+                        for i in range(MAX_INTERACTIVE_REVIEWS)
+                    ]
+                    for i in range(MAX_INTERACTIVE_REVIEWS):
+                        if i < len(sentence_lists):
+                            if review_cmap is not None:
+                                card = build_review_card(
+                                    f"Review {i + 1}",
+                                    sentences=sentence_lists[i],
+                                    concern_map=review_cmap,
+                                    rebuttal_html=rebuttal_hl[i],
+                                )
+                            else:  # matcher failed — plain cards + notice
+                                plain_items = [(s, {}) for s in sentence_lists[i]]
+                                card = build_review_card(
+                                    f"Review {i + 1}", review_items=plain_items, mode="plain",
+                                    rebuttal_html=rebuttal_hl[i],
+                                )
+                            if i == 0 and responses_notice:
+                                card = responses_notice + card
+                            responses_out.append(gr.update(visible=show_responses, value=card))
+                        else:
+                            responses_out.append(gr.update(visible=False, value=""))
+                else:
+                    responses_out = list(_resp_hidden)
+
+                if _has_responses and rebuttal_cmap is not None:
+                    rebuttal_display_update = gr.update(value=format_general_rebuttals_highlighted(rebuttal_str, rebuttal_cmap))
+                else:
+                    rebuttal_display_update = gr.update()  # keep the plain general rebuttal
+
                 yield (
                     *agree_out,
                     most_common_text, "",
                     gr.update(visible=False, value=""),
-                    gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement"], interactive=True),
+                    gr.update(choices=_final_choices, interactive=True),
+                    *responses_out,
+                    rebuttal_display_update,
                 )
 
             # --- Toggle display mode ---
@@ -1809,7 +2010,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     effective_focus = "Agreement"
 
                 updates = []
-                for mode in ["No Highlighting", "Polarity", "Topic", "Agreement"]:
+                for mode in ["No Highlighting", "Polarity", "Topic", "Agreement", "Responses"]:
                     for i in range(MAX_INTERACTIVE_REVIEWS):
                         updates.append(gr.update(visible=(mode == effective_focus and i < active_count)))
 
@@ -1821,10 +2022,20 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     updates.append(gr.update(visible=True, value=POLARITY_LEGEND))
                 elif effective_focus == "Topic":
                     updates.append(gr.update(visible=True, value=TOPIC_LEGEND))
-                else:
+                else:  # Agreement/Responses carry their legend inside each card
                     updates.append(gr.update(visible=False, value=""))
 
                 return tuple(updates)
+
+            def _post_fast_radio(rsa_state_val):
+                """After fast (polarity/topic) processing: hide the polarity spinner
+                and refresh the radio, keeping Agreement (and Responses, when a
+                rebuttal is present) marked pending while they compute in the RSA
+                background pass."""
+                choices = ["No Highlighting", "Polarity", "Topic", "Agreement ⏳"]
+                if (rsa_state_val or {}).get("_has_responses"):
+                    choices.append("Responses ⏳")
+                return gr.update(visible=False, value=""), gr.update(choices=choices, interactive=True)
 
             # ================================================================
             # CALLBACK CHAINS
@@ -1870,11 +2081,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     inputs=_interactive_inputs_link,
                     outputs=_interactive_outputs
                 ).success(
-                    fn=lambda: (
-                        gr.update(visible=False, value=""),
-                        gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement ⏳"], interactive=True),
-                    ),
-                    inputs=[],
+                    fn=_post_fast_radio,
+                    inputs=[rsa_computation_state],
                     outputs=[polarity_progress_html, focus_radio]
                 ).success(
                     fn=toggle_display_mode,
@@ -1909,11 +2117,8 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     inputs=_interactive_inputs_paste,
                     outputs=_interactive_outputs
                 ).success(
-                    fn=lambda: (
-                        gr.update(visible=False, value=""),
-                        gr.update(choices=["No Highlighting", "Polarity", "Topic", "Agreement ⏳"], interactive=True),
-                    ),
-                    inputs=[],
+                    fn=_post_fast_radio,
+                    inputs=[rsa_computation_state],
                     outputs=[polarity_progress_html, focus_radio]
                 ).success(
                     fn=toggle_display_mode,
