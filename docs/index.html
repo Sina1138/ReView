@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef7fc">
+  <title>ReView · Live demo</title>
+  <style>
+    :root { font-family: Arial, Helvetica, sans-serif; color: #17212b; background: #eef7fc; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 640px); background: white; border-radius: 22px; padding: clamp(28px, 6vw, 52px); box-shadow: 0 12px 40px #263b4a1a; }
+    h1 { margin: 0 0 8px; font-size: clamp(36px, 7vw, 52px); }
+    p { font-size: 18px; line-height: 1.55; }
+    .subtitle { margin: 0 0 32px; color: #4a5c6b; }
+    .button { display: inline-block; padding: 14px 22px; border-radius: 12px; background: #bd2a2a; color: white; font-weight: 700; text-decoration: none; }
+    .button:focus-visible, a:focus-visible { outline: 3px solid #1e6484; outline-offset: 3px; }
+    .links { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 16px; }
+    .links a { color: #245c78; }
+    .note { margin-bottom: 0; font-size: 15px; color: #596976; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ReView</h1>
+    <p class="subtitle">Visualizing and analyzing scientific peer reviews</p>
+    <p id="status">The live presentation session is not active right now.</p>
+    <a id="demo-link" class="button" href="https://huggingface.co/spaces/Sina1138/ReView">Explore the public demo</a>
+    <div class="links">
+      <a href="https://github.com/Sina1138/ReView">Source code</a>
+    </div>
+    <p class="note">The live session link may change; this page stays the same.</p>
+  </main>
+  <script>
+    // UPDATE THIS ONE LINE before presenting. Leave it blank when the cluster session ends.
+    const LIVE_DEMO_URL = "";
+
+    const status = document.getElementById("status");
+    const demoLink = document.getElementById("demo-link");
+    let target;
+    try {
+      target = new URL(LIVE_DEMO_URL.trim());
+    } catch (_) {
+      target = null;
+    }
+    if (target && target.protocol === "https:") {
+      status.textContent = "Opening the live ReView session…";
+      demoLink.href = target.href;
+      demoLink.textContent = "Open live session";
+      window.setTimeout(() => window.location.replace(target.href), 1800);
+    }
+  </script>
+</body>
+</html>
+
