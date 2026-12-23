@@ -90,9 +90,6 @@ class InteractiveReviewProcessor:
         self.rsa_model.eval()
         print(f"[TIMING] RSA model loaded in {time.time() - t0:.1f}s")
 
-        # Polarity + topic classifiers are LAZY: only loaded on first local-backend use.
-        # This lets cheap/CPU hosting skip them entirely when the Gemini backend is used
-        # (demo toggle) — RSA is the only eagerly-loaded model. See gemini_backend.py.
         self._polarity_cfg = (
             BASE_DIR / "training" / "outputs" / "deberta_polarity" / "final_model",
             "Sina1138/deberta_polarity_Review",
@@ -106,7 +103,14 @@ class InteractiveReviewProcessor:
         self.polarity_tokenizer = self.polarity_model = None
         self.topic_tokenizer = self.topic_model = None
 
-        print(f"[TIMING] Eager models (RSA) loaded in {time.time() - t_total:.1f}s")
+        # Topic classifier is EAGER: topic always runs locally (both backends —
+        # Gemini mode only offloads polarity, since the local SciDeBERTa beats
+        # Gemini flash-tier on DISAPERE topic), so it is always needed.
+        # Polarity stays LAZY: only loaded on first *local-backend* use, so
+        # Gemini-mode / CPU hosting can still skip it.
+        self._ensure_topic()
+
+        print(f"[TIMING] Eager models (RSA + topic) loaded in {time.time() - t_total:.1f}s")
 
         # Topic ID to label mapping
         self.id2topic = {

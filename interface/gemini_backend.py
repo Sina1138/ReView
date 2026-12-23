@@ -60,6 +60,11 @@ TOPIC_ENUM = TOPIC_LABELS + [_TOPIC_UNCLASSIFIED]
 
 # Pinned, versioned Flash model (not the floating "-latest" alias) for reproducibility.
 _DEFAULT_MODEL = "gemini-2.5-flash"
+# Polarity is the only classifier still offloaded to Gemini (topic always runs on
+# the local fine-tuned SciDeBERTa, which beat Gemini flash-tier on DISAPERE). On
+# DISAPERE polarity, 3.1-flash-lite tied 2.5-flash and is cheaper/faster, so it is
+# the pinned default here. Override with GEMINI_POLARITY_MODEL.
+_POLARITY_MODEL_DEFAULT = "gemini-3.1-flash-lite"
 # Request timeout so the demo fallback fires quickly instead of hanging (milliseconds).
 # Gemini 2.5 Flash defaults to "thinking" mode, which is disabled below (thinking_budget=0)
 # since this is pure classification — without that, 15s was too tight for ~50 sentences
@@ -91,6 +96,10 @@ def gemini_available() -> bool:
 
 def _model_name() -> str:
     return os.environ.get("GEMINI_MODEL") or _DEFAULT_MODEL
+
+
+def _polarity_model_name() -> str:
+    return os.environ.get("GEMINI_POLARITY_MODEL") or _POLARITY_MODEL_DEFAULT
 
 
 _POLARITY_PROMPT = (
@@ -135,12 +144,16 @@ def _build_schema():
     return _item
 
 
-def _classify(sentences: List[str], enum_values: List[str], prompt: str) -> List[Optional[str]]:
+def _classify(sentences: List[str], enum_values: List[str], prompt: str,
+              model: Optional[str] = None) -> List[Optional[str]]:
     """Return a label (from enum_values) per input sentence, in original order.
 
-    Missing / out-of-enum entries default to None. Raises on any API error or timeout
-    so callers can decide whether to fall back (demo) or fail loudly (offline build).
+    `model` overrides the model id (defaults to _model_name()); polarity pins its
+    own cheaper model. Missing / out-of-enum entries default to None. Raises on any
+    API error or timeout so callers can decide whether to fall back (demo) or fail
+    loudly (offline build).
     """
+    model = model or _model_name()
     from google import genai
     from google.genai import types
 
@@ -159,7 +172,7 @@ def _classify(sentences: List[str], enum_values: List[str], prompt: str) -> List
         numbered = "\n".join(f"{i}: {s}" for i, s in enumerate(chunk))
         contents = f"{prompt}\n\nSentences:\n{numbered}"
         response = client.models.generate_content(
-            model=_model_name(),
+            model=model,
             contents=contents,
             config=types.GenerateContentConfig(
                 temperature=0,
@@ -213,7 +226,7 @@ def predict_polarity_gemini(sentences: List[str]) -> Dict[str, Optional[str]]:
     """Gemini polarity. Returns {sentence: "➕" | "➖" | None}. Matches the local contract."""
     if not sentences:
         return {}
-    raw = _classify(sentences, POLARITY_ENUM, _POLARITY_PROMPT)
+    raw = _classify(sentences, POLARITY_ENUM, _POLARITY_PROMPT, model=_polarity_model_name())
     return {sent: _POLARITY_TO_SYMBOL.get(lbl) for sent, lbl in zip(sentences, raw)}
 
 

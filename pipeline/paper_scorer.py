@@ -33,9 +33,10 @@ def classify_pool(processor, sentences: List[str], classifier_backend: str):
     """Polarity + topic over the sentence pool, via local models or Gemini.
 
     Returns (polarity_emoji_map, topic_map) with the exact same contract as the
-    local processor methods. Gemini is used only when explicitly selected; there
-    is NO fallback here — an offline supervised build should fail loudly if
-    Gemini errors.
+    local processor methods. In "gemini" mode ONLY polarity is offloaded (to
+    gemini-3.1-flash-lite); topic ALWAYS runs on the local SciDeBERTa, which beat
+    Gemini flash-tier on DISAPERE topic. There is NO fallback here — an offline
+    supervised build should fail loudly if Gemini errors.
     """
     if classifier_backend == "gemini":
         from interface import gemini_backend as gb
@@ -43,8 +44,9 @@ def classify_pool(processor, sentences: List[str], classifier_backend: str):
             raise RuntimeError(
                 "classifier-backend=gemini but google-genai/GEMINI_API_KEY is not available"
             )
-        print(f"[SCORE] Classifying {len(sentences)} sentences via Gemini ({gb._model_name()}) ...")
-        return gb.predict_polarity_gemini(sentences), gb.predict_topic_gemini(sentences)
+        print(f"[SCORE] Classifying polarity for {len(sentences)} sentences via Gemini "
+              f"({gb._polarity_model_name()}); topic stays local ...")
+        return gb.predict_polarity_gemini(sentences), processor.predict_topic(sentences)
     return processor.predict_polarity(sentences), processor.predict_topic(sentences)
 
 

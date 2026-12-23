@@ -190,15 +190,25 @@ def _gpu_predict_polarity_topic(sentences: List[str]) -> Tuple[Dict, Dict]:
     return polarity_map, topic_map
 
 
+@_gpu
+def _gpu_predict_topic(sentences: List[str]) -> Dict:
+    """Local topic inference only (Gemini mode keeps topic local — see _classify_dispatch)."""
+    processor = get_interactive_processor()
+    processor.ensure_device()
+    return processor.predict_topic(sentences)
+
+
 # --- Backend dispatch for polarity/topic (public demo only) ---------------
-# The Gemini backend offloads the two classifiers to the Gemini API for speed on
-# CPU/cheap-GPU hosting. RSA never goes through here — it always stays local.
-# Study variants never select "gemini", so gemini_backend is never imported there.
+# In "Gemini" mode ONLY polarity is offloaded to the API (gemini-3.1-flash-lite);
+# topic ALWAYS runs on the local fine-tuned SciDeBERTa, which beat Gemini
+# flash-tier on DISAPERE topic (local macro F1 0.357 vs 0.31/0.29 on the 300-row
+# check; the full-test local figure is 0.478). RSA never goes through here. Study
+# variants never select "gemini", so gemini_backend is never imported there.
 _GEMINI_FALLBACK_NOTICE = (
-    "⚠ Gemini was unavailable, so polarity/topic were computed locally."
+    "⚠ Gemini was unavailable, so polarity was computed locally."
 )
 _GEMINI_KEY_MISSING_NOTICE = (
-    "⚠ No Gemini API key configured — polarity/topic were computed locally."
+    "⚠ No Gemini API key configured — polarity was computed locally."
 )
 
 # --- Agreement view notices (claim-matching overhaul) ----------------------
@@ -231,31 +241,36 @@ def _backend_key(radio_value) -> str:
     return "gemini" if radio_value == "Gemini (cloud)" else "local"
 
 
-def _classify_dispatch(sentences, backend, local_fn):
+def _classify_dispatch(sentences, backend, local_fn, local_topic_fn=None):
     """Return (polarity_map, topic_map, notice).
 
-    `local_fn(sentences) -> (polarity_map, topic_map)` is the caller's local path
-    (kept distinct so the ZeroGPU-decorated sync path and the plain background-thread
-    path each use their own). Gemini failures/missing key fall back to `local_fn`
-    and surface a notice.
+    `local_fn(sentences) -> (polarity_map, topic_map)` is the caller's full local
+    path; `local_topic_fn(sentences) -> topic_map` is its topic-only local path
+    (both kept distinct so the ZeroGPU-decorated sync path and the plain
+    background-thread path each use their own).
+
+    Topic is ALWAYS computed locally (fine-tuned SciDeBERTa beats Gemini flash-tier
+    on DISAPERE topic). In "gemini" mode only POLARITY is offloaded, and it runs
+    concurrently with the local topic pass. A Gemini polarity failure/missing key
+    falls back to the full local path and surfaces a notice.
     """
     if backend == "gemini":
+        topic_fn = local_topic_fn or (lambda s: local_fn(s)[1])
         try:
             from concurrent.futures import ThreadPoolExecutor
             from interface import gemini_backend as gb
             if gb.gemini_available():
-                # Polarity and topic are independent requests over the same
-                # sentences — run them concurrently so the user waits one
-                # round-trip, not two. Either future raising falls through to
-                # the local fallback (all-or-nothing, never mixed backends).
+                # Gemini polarity and local topic are independent — run them
+                # concurrently so the user waits one round-trip, not two. A
+                # polarity failure falls through to the all-local path below.
                 with ThreadPoolExecutor(max_workers=2) as ex:
                     pol_future = ex.submit(gb.predict_polarity_gemini, sentences)
-                    top_future = ex.submit(gb.predict_topic_gemini, sentences)
+                    top_future = ex.submit(topic_fn, sentences)
                     pol, top = pol_future.result(), top_future.result()
                 return pol, top, ""
             notice = _GEMINI_KEY_MISSING_NOTICE
         except Exception as e:  # import error, API error, timeout — degrade gracefully
-            print(f"[GEMINI] classification failed, falling back to local: {e}")
+            print(f"[GEMINI] polarity classification failed, falling back to local: {e}")
             notice = _GEMINI_FALLBACK_NOTICE
         pol, top = local_fn(sentences)
         return pol, top, notice
@@ -1242,7 +1257,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                     )
                         if highlights and not study_mode:
                             gr.Markdown(
-                                "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
+                                "Gemini mode sends review sentences to Google's API for polarity and claim matching (Agreement), plus the author rebuttal, if provided, for response matching (Responses). Topic and RSA run locally.",
                                 elem_classes=["backend-footnote"],
                             )
                         fetch_reviews_button = gr.Button("Fetch & Process", variant="primary", interactive=True)
@@ -1271,7 +1286,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                                 interactive=True,
                             )
                             gr.Markdown(
-                                "Gemini sends sentences to Google's API for polarity/topic — faster than local models on CPU-only hosting. Agreement (RSA) always runs locally.",
+                                "Gemini mode sends review sentences to Google's API for polarity and claim matching (Agreement), plus the author rebuttal, if provided, for response matching (Responses). Topic and RSA run locally.",
                                 elem_classes=["backend-footnote"],
                             )
                         else:
@@ -1483,6 +1498,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                             pol, top, notice = _classify_dispatch(
                                 all_sentences, backend_key,
                                 lambda s: (processor.predict_polarity(s), processor.predict_topic(s)),
+                                lambda s: processor.predict_topic(s),
                             )
                             _thread_result["polarity"] = pol
                             _thread_result["topic"] = top
@@ -1727,7 +1743,7 @@ def build_review_app(config: StudyConfig) -> gr.Blocks:
                     progress(0.30, desc="Predicting polarity and topics...")
                     t0 = _time.time()
                     polarity_map, topic_map, notice = _classify_dispatch(
-                        all_sentences, backend_key, _gpu_predict_polarity_topic
+                        all_sentences, backend_key, _gpu_predict_polarity_topic, _gpu_predict_topic
                     )
                     print(f"[TIMING] Polarity+Topic (sequential): {_time.time() - t0:.1f}s")
 
